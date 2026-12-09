@@ -8,8 +8,12 @@ Time: about 2 hours deploy + test, 45 min video, 15 min form.
 
 ## One-time setup (30 min)
 
-1. Install Forge CLI (once, in PowerShell):
-   `npm install -g @forge/cli`  (Node 22+ already installed)
+1. Install Forge CLI (once, in PowerShell) — PINNED to 14.2.0, verified on this PC:
+   `npm install -g @forge/cli@14.2.0`
+   (Do NOT install @latest: CLI 16.x refuses this PC's Node v24.21.0 and demands
+   ^24.22.1. 14.2.0 runs fine and prints a harmless "out of date" warning.)
+   Then disable the analytics prompt so commands work in scripts:
+   `forge settings set usage-analytics false`
 2. Make a free Atlassian account at https://id.atlassian.com if you have none.
 3. Create a developer site WITH Rovo: run `forge create` later will prompt, or go to
    https://developer.atlassian.com/cloud/ and create a **Jira Standard trial** site
@@ -29,7 +33,7 @@ Time: about 2 hours deploy + test, 45 min video, 15 min form.
    Pick any name (e.g. `blocker-radar`), the **blank** template, then COPY the
    `app.id` line from the generated manifest into OUR `manifest.yml`
    (replace `REPLACE-WITH-YOUR-APP-ID-FROM-FORGE-CREATE`). Keep our manifest otherwise.
-2. `forge lint` — must pass. If the `rovo:mcp` or `rovo:agent` schema changed since
+2. `forge login` FIRST (lint refuses to run logged-out), then `forge lint` — must pass. If the `rovo:mcp` or `rovo:agent` schema changed since
    Dec 2026, follow the error text and https://developer.atlassian.com/platform/forge/manifest-reference/
 3. `npm test` — must print 7 pass, 0 fail.
 4. `forge deploy -e development`
