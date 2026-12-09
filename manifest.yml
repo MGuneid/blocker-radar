@@ -1,0 +1,89 @@
+modules:
+  rovo:agent:
+    - key: blocker-radar-agent
+      name: BlockerRadar
+      description: Explains what blocks a Jira work item and who can unblock it, from Jira links and Teamwork Graph.
+      prompt: resource:agent-prompt;prompt.md
+      conversationStarters:
+        - What is blocking this work item?
+        - Which blocked items can my team unblock today?
+        - Who can unblock this work item?
+      actions:
+        - blocked-issues
+        - blocker-chain
+        - who-can-unblock
+  rovo:mcp:
+    - key: blocker-radar-mcp
+      name: BlockerRadar MCP
+      tools:
+        - blocked-issues
+        - blocker-chain
+        - who-can-unblock
+  action:
+    - key: blocked-issues
+      name: Blocked work items
+      function: blockedIssues
+      actionVerb: GET
+      description: |
+        Lists blocked or flagged Jira work items in a project, with how long each has been blocked,
+        who it is assigned to, and how many open blockers it has. Use it for "what is blocked",
+        "which blocked items are oldest", or "what can we unblock today".
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: The Jira project key, for example ORB. Leave empty to use the project open on screen.
+    - key: blocker-chain
+      name: Blocker chain
+      function: blockerChain
+      actionVerb: GET
+      description: |
+        For one Jira work item, walks its "is blocked by" links and explains the whole chain:
+        each blocker's status, assignee, age, recent commenters, and any linked goals.
+        Use it for "what is blocking PROJ-123" or "why is this stuck".
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The Jira work item key, for example ORB-12. Leave empty to use the work item open on screen.
+    - key: who-can-unblock
+      name: Who can unblock
+      function: whoCanUnblock
+      actionVerb: GET
+      description: |
+        For one blocked Jira work item, ranks the people most able to unblock it: assignees of the
+        blocking items first, then the most active recent commenters on those blockers, with their teams.
+        Use it for "who can unblock PROJ-123" or "who should I ask about this blocker".
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The Jira work item key, for example ORB-12. Leave empty to use the work item open on screen.
+  function:
+    - key: blockedIssues
+      handler: index.blockedIssues
+    - key: blockerChain
+      handler: index.blockerChain
+    - key: whoCanUnblock
+      handler: index.whoCanUnblock
+resources:
+  - key: agent-prompt
+    path: prompts
+permissions:
+  scopes:
+    - read:jira-user
+    - read:jira-work
+    - read:graph:issue:jira
+    - read:graph:issue-status:jira
+    - read:graph:issue-comment:jira
+    - read:graph:user:atlassian
+    - read:graph:team:atlassian
+    - read:graph:goal:atlassian
+app:
+  runtime:
+    name: nodejs22.x
+  id: ari:cloud:ecosystem::app/REPLACE-WITH-YOUR-APP-ID-FROM-FORGE-CREATE
+  name: blocker-radar

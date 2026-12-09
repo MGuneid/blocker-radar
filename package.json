@@ -1,0 +1,15 @@
+{
+  "name": "blocker-radar",
+  "version": "0.1.0",
+  "description": "Codegeist 2026: Jira Rovo agent + MCP server that explains what blocks work items and who can unblock them (Jira REST + Teamwork Graph)",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test",
+    "lint:manifest": "forge lint"
+  },
+  "dependencies": {
+    "@forge/api": "8.4.0"
+  },
+  "license": "MIT"
+}
