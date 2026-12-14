@@ -35,7 +35,7 @@ Time: about 2 hours deploy + test, 45 min video, 15 min form.
    (replace `REPLACE-WITH-YOUR-APP-ID-FROM-FORGE-CREATE`). Keep our manifest otherwise.
 2. `forge login` FIRST (lint refuses to run logged-out), then `forge lint` — must pass. If the `rovo:mcp` or `rovo:agent` schema changed since
    Dec 2026, follow the error text and https://developer.atlassian.com/platform/forge/manifest-reference/
-3. `npm test` — must print 7 pass, 0 fail.
+3. `npm test` — must print 9 pass, 0 fail.
 4. `forge deploy -e development`
 5. `forge install -e development --site <yoursite>.atlassian.net --product jira`
    (approve the 8 scopes when asked)

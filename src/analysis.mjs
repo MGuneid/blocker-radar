@@ -6,6 +6,33 @@ export function isDoneStatus(name) {
   return typeof name === 'string' && DONE_STATUSES.test(name.trim());
 }
 
+// Build a full Jira browse URL when siteUrl is known, or null when missing (e.g. MCP context).
+export function issueWebUrl(siteUrl, key) {
+  const cleanKey = String(key || '').trim();
+  if (!cleanKey) return null;
+  const base = String(siteUrl || '').trim().replace(/\/+$/, '');
+  if (!base || !/^https?:\/\//i.test(base)) return null;
+  return `${base}/browse/${cleanKey}`;
+}
+
+// Normalize a blocker tree into depth-annotated entries and terminal root blockers.
+export function summarizeBlockerTree(nodes = []) {
+  const list = Array.isArray(nodes) ? nodes : [];
+  let maxDepth = 0;
+  const roots = [];
+  for (const n of list) {
+    const d = Number(n?.depth || 1);
+    if (d > maxDepth) maxDepth = d;
+    if (!n?.blockedByKeys || n.blockedByKeys.length === 0) {
+      roots.push(n.key);
+    }
+  }
+  return {
+    depth: maxDepth,
+    rootBlockers: [...new Set(roots)],
+  };
+}
+
 // Whole days between an ISO timestamp and `now` (ms). Negative ages clamp to 0.
 export function ageDays(createdIso, now = Date.now()) {
   const t = Date.parse(createdIso);

@@ -7,6 +7,8 @@ import {
   rankUnblockers,
   isDoneStatus,
   isValidOpName,
+  issueWebUrl,
+  summarizeBlockerTree,
 } from '../src/analysis.mjs';
 
 const NOW = Date.parse('2026-12-09T00:00:00Z');
@@ -101,4 +103,22 @@ test('isValidOpName enforces the Teamwork Graph company_operation shape', () => 
   assert.equal(isValidOpName('abc_get'), false); // operation too short
   assert.equal(isValidOpName('nounderscore'), false);
   assert.equal(isValidOpName('a'.repeat(101)), false);
+});
+
+test('issueWebUrl builds valid HTTPS browse URLs and returns null without siteUrl', () => {
+  assert.equal(issueWebUrl('https://demo.atlassian.net/', 'ORB-12'), 'https://demo.atlassian.net/browse/ORB-12');
+  assert.equal(issueWebUrl('', 'ORB-12'), null);
+  assert.equal(issueWebUrl(undefined, 'ORB-12'), null);
+  assert.equal(issueWebUrl('https://demo.atlassian.net', ''), null);
+});
+
+test('summarizeBlockerTree computes max depth and terminal root blockers', () => {
+  const tree = summarizeBlockerTree([
+    { key: 'ORB-5', depth: 1, blockedByKeys: ['ORB-2'] },
+    { key: 'ORB-2', depth: 2, blockedByKeys: [] },
+    { key: 'ORB-7', depth: 1, blockedByKeys: [] },
+  ]);
+  assert.equal(tree.depth, 2);
+  assert.deepEqual(tree.rootBlockers, ['ORB-2', 'ORB-7']);
+  assert.deepEqual(summarizeBlockerTree([]), { depth: 0, rootBlockers: [] });
 });

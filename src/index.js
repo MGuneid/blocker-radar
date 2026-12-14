@@ -10,6 +10,8 @@ import {
   openBlockers,
   rankUnblockers,
   isDoneStatus,
+  issueWebUrl,
+  summarizeBlockerTree,
 } from './analysis.mjs';
 
 const log = (event, data) => console.log(JSON.stringify({ app: 'blocker-radar', event, ...data }));
@@ -83,7 +85,7 @@ export async function blockedIssues(payload) {
       assignee: i.fields?.assignee?.displayName ?? null,
       blockedForDays: ageDays(i.fields?.created, now),
       openBlockers: openBlockers(blockers).map((b) => b.key),
-      webUrl: `${payload?.context?.siteUrl || ''}/browse/${i.key}`,
+      webUrl: issueWebUrl(payload?.context?.siteUrl, i.key),
     };
   });
   if (body?.isLast === false) notes.push('showing the first 50 blocked items; there are more');
@@ -91,7 +93,7 @@ export async function blockedIssues(payload) {
   return { project: projectKey, blockedCount: rows.length, items: rows, notes };
 }
 
-// Action 2: the full blocker chain for one work item.
+// Action 2: the full blocker chain for one work item (multi-hop BFS, cycle-safe, bounded).
 export async function blockerChain(payload) {
   const t0 = Date.now();
   const notes = [];
@@ -100,46 +102,86 @@ export async function blockerChain(payload) {
   const { issue, error } = await readIssue(key, 'summary,status,assignee,created,issuelinks');
   if (error) return { error };
   const cloudId = payload?.context?.cloudId;
+  const siteUrl = payload?.context?.siteUrl;
   const blockers = extractBlockers(issue.fields);
   const open = openBlockers(blockers);
   const now = Date.now();
 
-  // TWG commenter reads need the numeric issue id, which link objects do not carry;
-  // read each open blocker once for its id, then its 90-day commenters.
+  const MAX_DEPTH = 4;
+  const MAX_VISITED = 12;
+  const seen = new Set([key]);
+  const queue = open.map((b) => ({ item: b, depth: 1, blocksKey: key }));
   const detailed = [];
-  for (const b of open.slice(0, 10)) {
-    const row = { ...b, blockedForDays: ageDays(b.created, now), commenters: [] };
-    if (cloudId) {
-      const r = await readIssue(b.key, 'summary');
-      if (r.issue?.id) {
-        row.commenters = (await commentersOf(cloudId, r.issue.id, notes, b.key)).slice(0, 5);
-      }
+
+  while (queue.length > 0 && detailed.length < MAX_VISITED) {
+    const { item: b, depth, blocksKey } = queue.shift();
+    if (seen.has(b.key)) continue;
+    seen.add(b.key);
+
+    const row = {
+      ...b,
+      depth,
+      blocks: blocksKey,
+      webUrl: issueWebUrl(siteUrl, b.key),
+      blockedForDays: ageDays(b.created, now),
+      blockedByKeys: [],
+      commenters: [],
+    };
+    const r = await readIssue(b.key, 'summary,issuelinks');
+    if (r.error) {
+      notes.push(`upstream links on ${b.key} could not be read: ${r.error}`);
     } else {
-      notes.push('site context missing; commenters could not be read');
+      if (cloudId && r.issue?.id) {
+        row.commenters = (await commentersOf(cloudId, r.issue.id, notes, b.key)).slice(0, 5);
+      } else if (!cloudId) {
+        notes.push('site context missing; commenters could not be read');
+      }
+      if (depth < MAX_DEPTH) {
+        const subOpen = openBlockers(extractBlockers(r.issue?.fields));
+        row.blockedByKeys = subOpen.map((s) => s.key);
+        for (const sub of subOpen) {
+          if (!seen.has(sub.key)) queue.push({ item: sub, depth: depth + 1, blocksKey: b.key });
+        }
+      } else if (openBlockers(extractBlockers(r.issue?.fields)).length > 0) {
+        notes.push(`stopped walking above depth ${MAX_DEPTH} at ${b.key}`);
+      }
     }
     detailed.push(row);
   }
+  if (queue.length > 0) {
+    notes.push(`blocker chain truncated after ${MAX_VISITED} open blockers`);
+  }
 
-  const goalsRes = await twgAll(
-    'workItemGoals',
-    Q.workItemGoals,
-    { id: workItemAri(cloudId, issue.id) },
-    'jiraWorkItemGoals',
-  );
-  if (!goalsRes.ok) notes.push(`goals could not be read: ${goalsRes.error}`);
+  let goals = [];
+  if (cloudId && issue?.id) {
+    const goalsRes = await twgAll(
+      'workItemGoals',
+      Q.workItemGoals,
+      { id: workItemAri(cloudId, issue.id) },
+      'jiraWorkItemGoals',
+    );
+    if (!goalsRes.ok) notes.push(`goals could not be read: ${goalsRes.error}`);
+    goals = goalsRes.nodes.map((g) => ({ name: g.name, url: g.url }));
+  } else if (!cloudId) {
+    notes.push('site context missing; linked goals could not be read');
+  }
 
-  log('blocker-chain', { ms: Date.now() - t0, key, blockers: blockers.length, open: open.length });
+  const treeMeta = summarizeBlockerTree(detailed);
+  log('blocker-chain', { ms: Date.now() - t0, key, blockers: blockers.length, visited: detailed.length, depth: treeMeta.depth });
   return {
     workItem: {
       key,
+      webUrl: issueWebUrl(siteUrl, key),
       summary: issue.fields?.summary ?? null,
       status: issue.fields?.status?.name ?? null,
       assignee: issue.fields?.assignee?.displayName ?? null,
     },
+    depth: treeMeta.depth,
+    rootBlockers: treeMeta.rootBlockers,
     openBlockers: detailed.map(({ assigneeAccountId, ...rest }) => rest),
     resolvedBlockers: blockers.filter((b) => b.done).map((b) => b.key),
-    goals: goalsRes.nodes.map((g) => ({ name: g.name, url: g.url })),
-    notes,
+    goals,
+    notes: [...new Set(notes)],
   };
 }
 
@@ -152,9 +194,16 @@ export async function whoCanUnblock(payload) {
   const { issue, error } = await readIssue(key, 'summary,status,issuelinks');
   if (error) return { error };
   const cloudId = payload?.context?.cloudId;
+  const siteUrl = payload?.context?.siteUrl;
   const open = openBlockers(extractBlockers(issue.fields));
   if (open.length === 0) {
-    return { workItem: key, answer: `${key} has no open "is blocked by" links.`, candidates: [], notes };
+    return {
+      workItem: key,
+      webUrl: issueWebUrl(siteUrl, key),
+      answer: `${key} has no open "is blocked by" links.`,
+      candidates: [],
+      notes,
+    };
   }
 
   const detailed = [];
@@ -168,6 +217,7 @@ export async function whoCanUnblock(payload) {
     }
     detailed.push({
       key: b.key,
+      webUrl: issueWebUrl(siteUrl, b.key),
       assignee: b.assignee ? { name: b.assignee, accountId: b.assigneeAccountId } : null,
       commenters,
     });
@@ -179,7 +229,8 @@ export async function whoCanUnblock(payload) {
   log('who-can-unblock', { ms: Date.now() - t0, key, blockers: open.length, candidates: ranked.length });
   return {
     workItem: key,
-    blockedBy: open.map((b) => b.key),
+    webUrl: issueWebUrl(siteUrl, key),
+    blockedBy: open.map((b) => ({ key: b.key, webUrl: issueWebUrl(siteUrl, b.key) })),
     candidates: ranked,
     notes: [...new Set(notes)],
   };
