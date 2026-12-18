@@ -1,4 +1,12 @@
 modules:
+  jira:issuePanel:
+    - key: blocker-radar-panel
+      resource: panel-ui
+      resolver:
+        function: panelResolver
+      render: native
+      title: BlockerRadar
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
   rovo:agent:
     - key: blocker-radar-agent
       name: BlockerRadar
@@ -25,9 +33,8 @@ modules:
       function: blockedIssues
       actionVerb: GET
       description: |
-        Lists blocked or flagged Jira work items in a project, with how long each has been blocked,
-        who it is assigned to, and how many open blockers it has. Use it for "what is blocked",
-        "which blocked items are oldest", or "what can we unblock today".
+        Lists blocked or flagged Jira work items in a project with open blocker counts and
+        ages. Use for "what is blocked", "oldest blockers", or "what can we unblock today".
       inputs:
         projectKey:
           title: Project key
@@ -39,9 +46,8 @@ modules:
       function: blockerChain
       actionVerb: GET
       description: |
-        For one Jira work item, walks its "is blocked by" links and explains the whole chain:
-        each blocker's status, assignee, age, recent commenters, and any linked goals.
-        Use it for "what is blocking PROJ-123" or "why is this stuck".
+        Walks "is blocked by" links for one Jira work item and returns each blocker status,
+        assignee, age, recent commenters, and linked goals. Use for "what is blocking PROJ-123".
       inputs:
         issueKey:
           title: Work item key
@@ -53,9 +59,8 @@ modules:
       function: whoCanUnblock
       actionVerb: GET
       description: |
-        For one blocked Jira work item, ranks the people most able to unblock it: assignees of the
-        blocking items first, then the most active recent commenters on those blockers, with their teams.
-        Use it for "who can unblock PROJ-123" or "who should I ask about this blocker".
+        Ranks who can unblock a Jira work item across its blocker chain: blocker assignees
+        first, then active recent commenters with teams. Use for "who can unblock PROJ-123".
       inputs:
         issueKey:
           title: Work item key
@@ -69,9 +74,13 @@ modules:
       handler: index.blockerChain
     - key: whoCanUnblock
       handler: index.whoCanUnblock
+    - key: panelResolver
+      handler: index.panelHandler
 resources:
   - key: agent-prompt
     path: prompts
+  - key: panel-ui
+    path: src/frontend/index.jsx
 permissions:
   scopes:
     - read:jira-user
@@ -86,4 +95,3 @@ app:
   runtime:
     name: nodejs22.x
   id: ari:cloud:ecosystem::app/REPLACE-WITH-YOUR-APP-ID-FROM-FORGE-CREATE
-  name: blocker-radar

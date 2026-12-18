@@ -5,11 +5,15 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "test": "node --test",
+    "test": "node --test test/analysis.test.mjs test/handlers.test.mjs",
     "lint:manifest": "forge lint"
   },
   "dependencies": {
-    "@forge/api": "8.4.0"
+    "@forge/api": "8.6.1",
+    "@forge/bridge": "7.5.1",
+    "@forge/react": "12.6.2",
+    "@forge/resolver": "2.0.2",
+    "react": "^18.2.0"
   },
   "license": "MIT"
 }

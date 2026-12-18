@@ -1,95 +1,79 @@
 # BlockerRadar — owner deployment steps (Codegeist 2026)
 
-Cost: $0 (free Atlassian account + free Forge developer site; Rovo chat needs a paid-plan
-TRIAL site — a Standard trial includes Rovo). Deadline: Tue Dec 22, 2026, 12:00 PM PT
-(= 1:00 PM Calgary). Do this AFTER CoinGecko (Dec 15) and Gno (Dec 17).
+Cost: **$0** (free Atlassian account + free Jira Standard/Premium trial site for Rovo).
+Deadline: **Tue Dec 22, 2026, 12:00 PM PT (= 1:00 PM Calgary MST / 2:00 PM PC clock)**.
 
-Time: about 2 hours deploy + test, 45 min video, 15 min form.
+## One-time setup (20 min)
 
-## One-time setup (30 min)
-
-1. Install Forge CLI (once, in PowerShell) — PINNED to 14.2.0, verified on this PC:
-   `npm install -g @forge/cli@14.2.0`
-   (Do NOT install @latest: CLI 16.x refuses this PC's Node v24.21.0 and demands
-   ^24.22.1. 14.2.0 runs fine and prints a harmless "out of date" warning.)
-   Then disable the analytics prompt so commands work in scripts:
-   `forge settings set usage-analytics false`
-2. Make a free Atlassian account at https://id.atlassian.com if you have none.
-3. Create a developer site WITH Rovo: run `forge create` later will prompt, or go to
-   https://developer.atlassian.com/cloud/ and create a **Jira Standard trial** site
-   (trial = free, includes Rovo). Note the site name: `<yoursite>.atlassian.net`.
-4. Log the CLI in: `forge login` (opens the browser; use the Atlassian account).
-5. You must be **organization admin** on the site (you are, on your own dev site) —
-   the Teamwork Graph scopes need admin consent at install time.
-
-## Create the app id and deploy (30 min)
-
-1. In PowerShell:
+1. Check Node & Forge CLI on this PC (already installed — **do NOT downgrade to `@forge/cli@14.2.0`**):
+   ```powershell
+   node -v                              # expect v26.15.0 (already active)
+   forge --version                      # expect 16.1.0 (or upgrade to 16.2.0 to silence the Node 26 warning)
    ```
+   Optional cleanup before upgrading/logging in on `16.2.0` (prevents `forge login` from writing Forge configs into other AI tools):
+   ```powershell
+   forge settings set usage-analytics false
+   forge settings set skills-auto-install false
+   ```
+2. Create a free Atlassian account at `https://id.atlassian.com` if needed.
+3. Create a Jira site WITH Rovo at `https://developer.atlassian.com/cloud/` using a **Jira Standard (or Premium, if showing Goals) trial** site (`<yoursite>.atlassian.net`). Make sure you are **organization admin** (default on your own trial site) so Teamwork Graph scopes can be approved.
+4. Log in: `forge login`.
+
+## Register & deploy to development (15 min)
+
+1. In PowerShell inside `D:\Bounty_Team\hackathons\builds\blocker-radar`:
+   ```powershell
    cd D:\Bounty_Team\hackathons\builds\blocker-radar
    npm install
-   forge create
+   npm test                             # expect: 51 pass, 0 fail
+   forge register blocker-radar         # writes the real app.id directly into manifest.yml (replaces forge create)
+   forge lint
+   forge deploy -e development
+   forge install -e development --site <yoursite>.atlassian.net --product jira
+   forge install list
    ```
-   Pick any name (e.g. `blocker-radar`), the **blank** template, then COPY the
-   `app.id` line from the generated manifest into OUR `manifest.yml`
-   (replace `REPLACE-WITH-YOUR-APP-ID-FROM-FORGE-CREATE`). Keep our manifest otherwise.
-2. `forge login` FIRST (lint refuses to run logged-out), then `forge lint` — must pass. If the `rovo:mcp` or `rovo:agent` schema changed since
-   Dec 2026, follow the error text and https://developer.atlassian.com/platform/forge/manifest-reference/
-3. `npm test` — must print 9 pass, 0 fail.
-4. `forge deploy -e development`
-5. `forge install -e development --site <yoursite>.atlassian.net --product jira`
-   (approve the 8 scopes when asked)
-6. `forge install list` — confirm the development row shows your site + Jira.
+   *(Note: keep `app.rovo` omitted while Forge CLI `16.1/16.2` schemas do not accept it yet; deploy for Codegeist before **Jan 5, 2027**, when Atlassian begins requiring `app.rovo` on `rovo:mcp` apps.)*
 
-## Test the agent (20 min)
+## Test production Sharing EARLY (do this before recording!)
 
-1. In Jira, create a demo project (or use the sample one) with ~8 issues:
-   make 2 issues with status Blocked, link them with "blocks" links to 2 other open
-   issues, assign different people, add a few comments. (This is the demo data for the video.)
-2. Open one blocked issue -> **Open Rovo Chat** -> Change agent -> Browse agents ->
-   **BlockerRadar** (if it does not appear in the small search box, use Browse agents).
-3. Ask all three conversation starters. Each answer should name real keys/people.
-4. `forge logs -e development` — you should see one JSON line per action.
-
-## MCP bonus evidence (15 min)
-
-1. In Atlassian Administration: Apps > Sites > your site > Connected apps -> BlockerRadar ->
-   turn the tools ON (external MCP exposure is off by default).
-2. The tools endpoint is `https://mcp.atlassian.com/forge/<appId-uuid>`.
-3. In the video, show the three tools listed in Rovo Studio (or any MCP client) —
-   that is the "Best app with Atlassian MCP" evidence.
-
-## Share for judges (10 min) — REQUIRED, judges cannot use `forge install`
-
+Because `rovo:agent` is documented as EAP, verify early that production Sharing works on your App ID:
 1. `forge deploy -e production`
-2. Developer console (https://developer.atlassian.com/console/myapps/) -> BlockerRadar ->
-   **Distribution** -> Edit -> **Sharing** (NOT "Sharing within organization") ->
-   fill app details -> choose Jira -> copy the **installation link**.
-3. Open the link in an incognito window to confirm it renders.
+2. Go to `https://developer.atlassian.com/console/myapps/` -> **BlockerRadar** -> **Distribution** -> Edit -> **Sharing** (NOT "Sharing within organization") -> fill app details -> choose Jira -> copy the **installation link**.
+3. Open the link in an incognito window to confirm it renders cleanly.
 
-## Video (45 min) — under 5 minutes, public on YouTube
+## Seed demo data & test live (20 min)
 
-Shot list (~3 min): 15s pitch ("blocked work is where delivery time goes to die") ->
-show the demo board with blocked issues -> ask "Which blocked items can my team unblock
-today?" -> open one blocked issue, ask "What is blocking this work item?" (chain answer) ->
-ask "Who can unblock this work item?" (ranked people + teams) -> show the MCP tools list ->
-show `forge logs` JSON lines -> close with "read-only, permission-filtered, powered by
-Teamwork Graph". Say the limitation out loud: Preview API, partial reads are flagged.
+1. In Jira, create a demo project (e.g. `ORB`) with ~6–8 issues forming a **real multi-hop chain**:
+   - `ORB-1` (Blocked — transitioned from `To Do` to `Blocked` so changelog shows `blockedForDays`) **is blocked by** `ORB-2`
+   - `ORB-2` (In Progress, assigned to Teammate A) **is blocked by** `ORB-3`
+   - `ORB-3` (To Do, assigned to Teammate B — **add 2–3 comments on `ORB-3` and `ORB-2`!** Comments must be on the **blocker** issues so `who-can-unblock` ranks commenters too!)
+   - Plus 1 **Done / Cancelled** blocker on `ORB-1` (shows closed blockers are filtered out) and 1 **Flagged** issue with no links.
+   - *(Optional on Premium trial)* Link an Atlassian Goal to `ORB-1`.
+2. Open `ORB-1` in Jira:
+   - Check the **BlockerRadar** panel directly on the ticket (status lozenges, `ORB-3` confirmed Root Blocker, ranked `Who Can Unblock` with teams, click **Escalation Brief**).
+3. Open **Rovo Chat** on `ORB-1` -> Change agent -> Browse agents -> **BlockerRadar** -> run all 3 conversation starters.
+4. Enable MCP tools for the MCP bonus:
+   - **Atlassian Administration -> Apps -> Sites -> your site -> Connected apps -> BlockerRadar -> Details tab -> Tools (bottom of page) -> "Expose tools to MCP-compatible apps" -> Enable tools**.
+   - Endpoint: `https://mcp.atlassian.com/forge/<appId-uuid>`.
+   - Show the 3 MCP tools (`blocked-issues`, `blocker-chain`, `who-can-unblock`) listed in Rovo Studio or an MCP client.
+5. Check `forge logs -e production` (or `-e development`) — verify structured JSON lines appear for each action.
 
-## Submit (15 min)
+## Record demo video (< 5 minutes, Public on YouTube)
 
-1. https://codegeist2026.devpost.com -> Join Hackathon (free Devpost account) -> Submit.
+Shot list (~3 min):
+1. `0:00–0:20`: Pitch ("blocked work is where delivery time goes to die") -> show `ORB-1` in Jira with the live **BlockerRadar Issue Panel** showing the 2-hop chain, Root Blocker `ORB-3`, ranked unblockers with teams, and **Escalation Brief**.
+2. `0:20–1:30`: Open Rovo Chat -> ask *"Which blocked items can my team unblock today?"* -> *"What is blocking this work item?"* -> *"Who can unblock this work item?"*
+3. `1:30–2:15`: Show the **3 MCP tools** enabled (`https://mcp.atlassian.com/forge/<appId-uuid>`) and run one MCP query.
+4. `2:15–2:50`: Show `forge logs` JSON lines + `npm test` (`51/51 pass`), close with *"100% read-only, asUser permission-filtered, honest about partial reads and cycles, powered by Jira + Teamwork Graph + Rovo + MCP."*
+
+## Submit on Devpost (before Tue Dec 22, 1:00 PM Calgary MST)
+
+1. Go to `https://codegeist2026.devpost.com/` -> Join Hackathon -> Submit.
 2. Category: **Apps for Software Teams**.
-3. Bonus prizes: tick **Best Agents - Rovo/Assignable agents**, **Best app with
-   Atlassian MCP**, **Best apps with Teamwork Graph integration** (one entry can only
-   WIN one bonus, but entering all three is allowed).
-4. Paste the texts from SUBMISSION.md. Add the installation link, the YouTube link,
-   and the setup steps (point to README + "no config needed beyond install").
-5. Screenshot the confirmation. Winners ~Feb 15, 2027.
+3. Bonus prizes: select **Best Agents - Rovo/Assignable agents**, **Best app with Atlassian MCP**, and **Best apps with Teamwork Graph integration**.
+4. Paste text from `SUBMISSION.md`, fill your production `<INSTALL_LINK>` and **Public** YouTube `<VIDEO_URL>`, and save confirmation screenshot.
 
 ## Do NOT
 
-- Do not submit the app to the Marketplace (a Marketplace review blocks the
-  installation-link sharing; the rules need the link).
-- Do not put any API key in the repo — this app needs none.
-- Do not edit after the deadline; submit the finished version.
+- Do **not** submit this App ID to the Atlassian Marketplace (Marketplace listing disables installation-link sharing).
+- Do **not** commit any API key or token — this app uses Forge `asUser()` with zero external keys.

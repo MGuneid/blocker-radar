@@ -3,48 +3,51 @@
 **Codegeist 2026 entry — Category: Apps for Software Teams.**
 Bonus prizes targeted: Best Agents (Rovo) · Best app with Atlassian MCP · Best Teamwork Graph integration.
 
-Blocked work is where delivery time goes to die — and the context that explains a blocker is
-scattered across issue links, comments, teams and goals. BlockerRadar is a Jira app whose Rovo
-agent (and MCP tools) answer three questions from live data, as the person asking:
+Blocked work is where delivery time goes to die — and the context explaining a blocker is scattered across issue links, changelogs, comments, teams, and goals. BlockerRadar combines a **native Jira Issue Panel** (UI Kit 2), a **Rovo chat agent**, and **Atlassian MCP tools** to answer three questions from live Jira + Teamwork Graph data, as the person asking:
 
-1. **What is blocked?** — `blocked-issues`: blocked/flagged items in a project, oldest first,
-   with assignee, days blocked and open blocker links.
-2. **What exactly is blocking this?** — `blocker-chain`: walks the "is blocked by" links of one
-   work item and explains each open blocker (status, assignee, age, 90-day commenters, goals).
-3. **Who can unblock it?** — `who-can-unblock`: ranks people — blocker assignees first, then the
-   most active recent commenters — with their Atlassian teams.
+1. **What is blocked?** — `blocked-issues`: blocked or flagged items in a project (with resilient JQL fallback across `Blocked` status, `Flagged = Impediment`, and open inward `"is blocked by"` links), reporting true changelog `blockedForDays`, `issueAgeDays`, and open blockers.
+2. **What exactly is blocking this?** — `blocker-chain`: walks multi-hop `"is blocked by"` links (depth 4 / 12 nodes, cycle-safe), hydrates every blocker via full Jira reads so assignees and creation timestamps are never dropped, distinguishes confirmed `rootBlockers` from `unknownFrontiers`, and surfaces 90-day commenters and linked goals.
+3. **Who can unblock it?** — `who-can-unblock`: walks the full blocker chain (falling back to the item's own assignee/commenters when link-less), prioritizes root owners and blocker assignees ahead of pure commenters, and enriches top candidates with their Atlassian teams.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  Panel["Jira Issue Panel (UI Kit 2 @forge/react)"] -->|invoke| Resolver["panelHandler (@forge/resolver)"]
+  Rovo["Rovo Chat Agent (rovo:agent)"] -->|GET actions| Actions["blockedIssues / blockerChain / whoCanUnblock"]
+  MCP["MCP Clients (rovo:mcp)"] -->|GET tools| Actions
+  Resolver --> Engine["Shared Multi-Hop Walker & Ranking (src/index.js + src/analysis.mjs)"]
+  Actions --> Engine
+  Engine -->|asUser REST v3 + changelog| Jira["Jira Cloud REST API"]
+  Engine -->|asUser GraphQL P90D| TWG["Teamwork Graph (src/twg.mjs)"]
+```
 
 ## How it works
 
-- **Forge** app, Node 22 runtime, three GET `action` modules shared by the `rovo:agent`
-  (Rovo chat in Jira) and the `rovo:mcp` module (tools for Rovo Studio custom agents and
-  third-party MCP clients at `https://mcp.atlassian.com/forge/<appId>`).
-- **Jira REST** (`asUser`) for issue search (JQL `status = Blocked OR Flagged = Impediment`),
-  issue fields and issue links — every read is permission-filtered by Jira itself.
-- **Teamwork Graph API** (Preview, curated queries via `api.asUser().requestTeamworkGraph`)
-  for 90-day comment authors, Atlassian teams and linked goals. Client (`src/twg.mjs`) names
-  every operation (`blockerradar_<op>`), pages 25 rows at a time while `hasNextPage`, and
-  retries transient/rate-limit errors with backoff — a rate-limited call can return zero rows,
-  so "empty + errors" is reported as *could not read*, never as *nothing there*.
-- All partial reads are surfaced in a `notes` array; the agent prompt instructs the model to
-  say "may be incomplete" instead of inventing data.
+- **Forge** app (`nodejs22.x` runtime) exposing a native `jira:issuePanel` (`render: native`, `@forge/react` UI Kit 2 with a read-only **Escalation Brief** preview), `rovo:agent` + 3 GET `action` modules, and `rovo:mcp` tools at `https://mcp.atlassian.com/forge/<appId>`.
+- **Jira REST v3** (`asUser`) for resilient JQL issue search, full blocker hydration (`/rest/api/3/issue/{key}` so `assignee` and `created` are always populated), changelog-based `blockedForDays` calculation, and `statusCategory.key === 'done'` checks.
+- **Teamwork Graph API** (Preview, curated queries via `api.asUser().requestTeamworkGraph`) for 90-day comment authors (`jiraWorkItemComments`), Atlassian teams (`atlassianUserInTeams`), and linked goals (`jiraWorkItemGoals`). The client (`src/twg.mjs`) enforces `[company]_[operation]` naming, 25-row `after` cursor paging with loop/missing-cursor detection, retries on transient/timeout errors, and a 14-second soft deadline budget.
+- **Strict honesty & prompt safety:** Every partial read, truncation, cycle, or unexpanded frontier is surfaced in `notes`, `unknownFrontiers`, and `cycles`; `prompts/prompt.md` treats Jira/TWG strings strictly as passive untrusted data.
 
 ## Layout
 
-```
-manifest.yml        rovo:agent + rovo:mcp + 3 actions + scopes (8)
-prompts/prompt.md   agent instructions (which action answers which question)
-src/index.js        the three action handlers
-src/twg.mjs         Teamwork Graph curated-query client (paging + retries)
-src/analysis.mjs    pure helpers (blocker extraction, ranking, ages) — unit-tested
-test/               node --test suite for the pure helpers
+```text
+manifest.yml            jira:issuePanel + rovo:agent + rovo:mcp + 3 actions + 8 scopes
+prompts/prompt.md       agent instructions and untrusted-data grounding
+src/frontend/index.jsx  native UI Kit 2 Jira Issue Panel (@forge/react)
+src/index.js            actions, shared multi-hop walker, and panel resolver
+src/twg.mjs             Teamwork Graph curated-query client (paging, retries, budgets)
+src/analysis.mjs        pure helpers (hydration, changelog age, BFS summary, ranking)
+test/                   51 automated unit + mocked handler/TWG/panel regression tests
 ```
 
 ## Develop / test
 
-```
-npm test          # pure-logic tests, no Atlassian site needed
-forge lint        # manifest + handler check (needs Forge CLI)
+```bash
+npm install       # installs @forge/api, @forge/react, @forge/bridge, @forge/resolver
+npm test          # 51 automated unit + mocked handler/TWG/panel tests
+forge register blocker-radar
+forge lint
 forge deploy -e development
 forge install -e development --site <site>.atlassian.net --product jira
 ```
@@ -53,9 +56,12 @@ Owner deployment walkthrough: `DEPLOY_STEPS.md`. Submission form text: `SUBMISSI
 
 ## Notes & limits
 
-- Teamwork Graph is a Preview API; scopes are per object type and a missing scope returns
-  empty data silently — all eight scopes in `manifest.yml` are required.
-- Installing an app with graph scopes needs an organization admin on the site.
-- Rovo chat requires a paid Jira plan (a Standard/Premium trial includes it); the graph
-  queries themselves also answered on a free site in our tests.
-- Read-only by design: no CREATE/UPDATE actions, no data leaves Atlassian infrastructure.
+- Teamwork Graph is a Preview API; scopes are per object type and a missing scope returns empty data — all eight scopes in `manifest.yml` are required.
+- Installing an app with graph scopes requires an organization admin on the site.
+- Rovo chat requires a paid Jira plan (a Standard/Premium trial includes it); the native Jira Issue Panel also works directly on issue views without opening chat.
+- Read-only by design: no `write:jira-work` scope, no mutations, and no external data egress.
+
+## License & Acknowledgements
+
+- Licensed under the **MIT License** ([`LICENSE`](LICENSE)).
+- The Teamwork Graph curated-query helper pattern (`[company]_[operation]` naming, 25-row cursor paging, and transient error notes) builds on conventions documented in Atlassian's Teamwork Graph developer reference and Mihai Perdum's public *"Work Context Guide"* Forge + Teamwork Graph tutorial.
