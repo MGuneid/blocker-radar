@@ -1,6 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ForgeReconciler, {
-  Badge,
   Box,
   Button,
   CodeBlock,
@@ -16,6 +15,8 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 
+const isSafeHttpUrl = (val) => typeof val === 'string' && /^https?:\/\//i.test(val.trim());
+
 const statusAppearance = (status, done) => {
   if (done) return 'success';
   const s = String(status || '').toLowerCase();
@@ -25,7 +26,7 @@ const statusAppearance = (status, done) => {
 };
 
 const KeyLabel = ({ itemKey, webUrl }) =>
-  webUrl ? (
+  isSafeHttpUrl(webUrl) ? (
     <Text weight="bold">
       <Link href={webUrl} openNewTab>
         {itemKey}
@@ -42,30 +43,50 @@ const App = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [showBrief, setShowBrief] = useState(false);
+  const reqIdRef = useRef(0);
 
   const load = useCallback(async () => {
     if (!issueKey) return;
+    const reqId = ++reqIdRef.current;
     setLoading(true);
     setError(null);
+    setData(null);
+    setShowBrief(false);
     try {
       const res = await invoke('getBlockerBrief', { issueKey });
-      if (res?.error) {
+      if (reqId !== reqIdRef.current) return;
+      if (!res || typeof res !== 'object') {
+        setError('Unexpected empty response from BlockerRadar.');
+      } else if (res.error) {
         setError(res.error);
-        setData(null);
+      } else if (!res.workItem) {
+        setError('Malformed blocker brief returned from backend.');
       } else {
         setData(res);
       }
     } catch (e) {
+      if (reqId !== reqIdRef.current) return;
       setError(String(e?.message || e || 'Failed to load blocker brief.'));
-      setData(null);
     } finally {
-      setLoading(false);
+      if (reqId === reqIdRef.current) setLoading(false);
     }
   }, [issueKey]);
 
   useEffect(() => {
-    if (issueKey) load();
-  }, [issueKey, load]);
+    if (!productContext) return undefined;
+    if (!issueKey) {
+      reqIdRef.current += 1;
+      setLoading(false);
+      setData(null);
+      setError(null);
+      setShowBrief(false);
+      return undefined;
+    }
+    load();
+    return () => {
+      reqIdRef.current += 1;
+    };
+  }, [productContext, issueKey, load]);
 
   if (!productContext || loading) {
     return (
@@ -74,6 +95,16 @@ const App = () => {
           <Spinner size="small" />
           <Text>Analyzing blocker chain and Teamwork Graph context...</Text>
         </Inline>
+      </Box>
+    );
+  }
+
+  if (!issueKey) {
+    return (
+      <Box padding="space.150">
+        <SectionMessage appearance="information" title="No Jira issue selected">
+          <Text>Open a Jira issue to view its blocker chain and unblockers.</Text>
+        </SectionMessage>
       </Box>
     );
   }
@@ -105,18 +136,18 @@ const App = () => {
       <Stack space="space.150">
         <Inline spread="space-between" alignBlock="center" shouldWrap>
           <Inline space="space.100" alignBlock="center" shouldWrap>
-            <Lozenge appearance={statusAppearance(workItem.status, false)}>
+            <Lozenge appearance={statusAppearance(workItem.status, Boolean(workItem.done))}>
               {workItem.status || 'Unknown'}
             </Lozenge>
             {workItem.blockedForDays != null ? (
-              <Badge appearance="important">{`${workItem.blockedForDays}d blocked`}</Badge>
+              <Lozenge appearance="removed">{`${workItem.blockedForDays}d blocked`}</Lozenge>
             ) : workItem.issueAgeDays != null ? (
-              <Badge appearance="default">{`${workItem.issueAgeDays}d age`}</Badge>
+              <Lozenge appearance="default">{`${workItem.issueAgeDays}d age`}</Lozenge>
             ) : null}
-            <Badge appearance={openBlockers.length > 0 ? 'primary' : 'added'}>
+            <Lozenge appearance={openBlockers.length > 0 ? 'inprogress' : 'success'}>
               {`${openBlockers.length} open blockers`}
-            </Badge>
-            {data?.depth > 0 ? <Badge>{`Depth ${data.depth}`}</Badge> : null}
+            </Lozenge>
+            {data?.depth > 0 ? <Lozenge appearance="default">{`Depth ${data.depth}`}</Lozenge> : null}
           </Inline>
           <Inline space="space.100">
             <Button onClick={() => setShowBrief((v) => !v)}>
@@ -132,7 +163,7 @@ const App = () => {
           <SectionMessage appearance="warning" title="Confirmed Root Blocker(s)">
             <Text>{rootBlockers.join(', ')}</Text>
           </SectionMessage>
-        ) : openBlockers.length === 0 ? (
+        ) : openBlockers.length === 0 && !data?.truncated && unknownFrontiers.length === 0 && cycles.length === 0 ? (
           <SectionMessage appearance="success" title="No open blocker links">
             <Text>{`${workItem.key || issueKey} has no open "is blocked by" links.`}</Text>
           </SectionMessage>
@@ -156,7 +187,7 @@ const App = () => {
               <Box key={b.key} paddingBlock="space.050">
                 <Stack space="space.025">
                   <Inline space="space.100" alignBlock="center" shouldWrap>
-                    <Badge>{`L${b.depth}`}</Badge>
+                    <Lozenge appearance="default">{`L${b.depth}`}</Lozenge>
                     <KeyLabel itemKey={b.key} webUrl={b.webUrl} />
                     <Lozenge appearance={statusAppearance(b.status, b.done)}>
                       {b.status || 'Unknown'}
@@ -182,8 +213,12 @@ const App = () => {
             {candidates.map((c, idx) => (
               <Stack key={`${c.name}-${idx}`} space="space.025">
                 <Inline space="space.100" alignBlock="center" shouldWrap>
-                  <Lozenge appearance={c.isRootOwner ? 'removed' : c.isOwner ? 'inprogress' : 'default'}>
-                    {c.isRootOwner ? 'Root Owner' : c.isOwner ? 'Blocker Owner' : 'Commenter'}
+                  <Lozenge
+                    appearance={
+                      c.isRootOwner ? 'removed' : c.isFallbackContact ? 'default' : c.isOwner ? 'inprogress' : 'default'
+                    }
+                  >
+                    {c.isRootOwner ? 'Root Owner' : c.isFallbackContact ? 'Assignee' : c.isOwner ? 'Blocker Owner' : 'Commenter'}
                   </Lozenge>
                   <Text weight="bold">{c.name}</Text>
                   {Array.isArray(c.teams) && c.teams.length > 0 ? (
@@ -201,12 +236,12 @@ const App = () => {
             <Heading size="xsmall">Linked Goals</Heading>
             {goals.map((g, idx) => (
               <Text key={`${g.name || 'goal'}-${idx}`} size="small">
-                {g.url ? (
+                {isSafeHttpUrl(g.url) ? (
                   <Link href={g.url} openNewTab>
                     {g.name || g.url}
                   </Link>
                 ) : (
-                  g.name
+                  g.name || ''
                 )}
               </Text>
             ))}
@@ -216,7 +251,7 @@ const App = () => {
         {showBrief && data?.escalationBrief ? (
           <Stack space="space.050">
             <Heading size="xsmall">Read-Only Escalation Brief</Heading>
-            <CodeBlock language="text" text={data.escalationBrief} showLineNumbers={false} />
+            <CodeBlock language="text" text={data.escalationBrief} showLineNumbers={false} shouldWrapLongLines />
           </Stack>
         ) : null}
 

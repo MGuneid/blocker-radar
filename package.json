@@ -1,11 +1,11 @@
 {
   "name": "blocker-radar",
   "version": "0.1.0",
-  "description": "Codegeist 2026: Jira Rovo agent + MCP server that explains what blocks work items and who can unblock them (Jira REST + Teamwork Graph)",
+  "description": "Codegeist 2026: Native Jira Issue Panel, Rovo agent, and MCP server explaining what blocks work items and who can unblock them (Jira REST + Teamwork Graph)",
   "type": "module",
   "private": true,
   "scripts": {
-    "test": "node --test test/analysis.test.mjs test/handlers.test.mjs",
+    "test": "node --test test/analysis.test.mjs test/handlers.test.mjs test/frontend.test.mjs",
     "lint:manifest": "forge lint"
   },
   "dependencies": {

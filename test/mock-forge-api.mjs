@@ -3,6 +3,7 @@ import { route } from '@forge/api';
 export const mockState = {
   issues: new Map(),
   searchHandler: null,
+  changelogHandler: null,
   serverInfo: { status: 200, body: { baseUrl: 'https://demo.atlassian.net' } },
   twgHandler: null,
   jiraCalls: [],
@@ -10,6 +11,7 @@ export const mockState = {
   reset() {
     this.issues = new Map();
     this.searchHandler = null;
+    this.changelogHandler = null;
     this.serverInfo = { status: 200, body: { baseUrl: 'https://demo.atlassian.net' } };
     this.twgHandler = null;
     this.jiraCalls = [];
@@ -49,6 +51,18 @@ const asUserClient = {
         return makeResponse(res.status, res.body);
       }
       return makeResponse(200, { issues: [], isLast: true });
+    }
+
+    const changelogMatch = pathStr.match(/^\/rest\/api\/3\/issue\/([^/?]+)\/changelog(?:\?(.*))?$/);
+    if (changelogMatch) {
+      const rawKey = decodeURIComponent(changelogMatch[1]);
+      const params = new URLSearchParams(changelogMatch[2] || '');
+      if (mockState.changelogHandler) {
+        const res = await mockState.changelogHandler(rawKey, params);
+        if (res instanceof Error) throw res;
+        return makeResponse(res.status ?? 200, res.body);
+      }
+      return makeResponse(404, { errorMessages: ['Mock changelog endpoint not found'] });
     }
 
     const issueMatch = pathStr.match(/^\/rest\/api\/3\/issue\/([^?]+)/);

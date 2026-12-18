@@ -6,6 +6,7 @@ import {
   computeBlockedSince,
   extractBlockers,
   extractSiteUrlFromJiraUrl,
+  findDirectedCycles,
   hydrateBlocker,
   isDoneStatus,
   isValidOpName,
@@ -15,6 +16,8 @@ import {
   normalizeProjectKey,
   openBlockers,
   rankUnblockers,
+  sanitizeErrorText,
+  sanitizeHttpUrl,
   summarizeBlockerTree,
 } from '../src/analysis.mjs';
 
@@ -363,5 +366,127 @@ test('buildEscalationBrief handles unresolved frontiers and cycles safely', () =
   );
   assert.match(brief, /ORB-9 \(Blocked, issue age 12d\)/);
   assert.match(brief, /Unresolved frontier\(s\): ORB-4/);
+  assert.match(brief, /Cycle detected: ORB-2 -> ORB-1/);
   assert.match(brief, /no ranked candidates found/);
+});
+
+test('isDoneStatus respects explicit non-Done statusCategoryKey even for terminal-looking names', () => {
+  assert.equal(isDoneStatus('Resolved', 'indeterminate'), false);
+  assert.equal(isDoneStatus('Done', 'new'), false);
+  assert.equal(isDoneStatus('Resolved'), true);
+  assert.equal(isDoneStatus('Custom Terminal', 'done'), true);
+});
+
+test('hydrateBlocker preserves missing assignee subfields only for matching identity and clears on mismatch', () => {
+  const base = { key: 'AB-2', assignee: 'Ann', assigneeAccountId: 'aa', created: '2026-01-01' };
+  assert.equal(hydrateBlocker(base, { fields: { assignee: { accountId: 'aa' } } }).assignee, 'Ann');
+  assert.equal(hydrateBlocker(base, { fields: { assignee: { displayName: 'Ann' } } }).assigneeAccountId, 'aa');
+  assert.equal(hydrateBlocker(base, { fields: { assignee: { accountId: 'bb' } } }).assignee, null);
+  assert.equal(hydrateBlocker(base, { fields: { assignee: null } }).assignee, null);
+  assert.equal(hydrateBlocker(base, { fields: { assignee: null } }).assigneeAccountId, null);
+});
+
+test('computeBlockedSince handles overlapping union, negations, Done-flagged, stale In Progress, Blocked->Blocked, and truncated changelog', () => {
+  const evalNow = Date.parse('2026-01-20T00:00:00Z');
+  const h = (day, field, fromString, toString) => ({ created: `2026-01-${day}T00:00:00Z`, items: [{ field, fromString, toString }] });
+
+  // Overlapping union: Blocked Jan 10, Flagged Jan 12, status cleared Jan 14 -> continuous 10d
+  const overlap = computeBlockedSince(
+    { created: '2026-01-01T00:00:00Z' },
+    [h('12', 'Flagged', null, 'Impediment'), h('10', 'status', 'Open', 'Blocked'), h('14', 'status', 'Blocked', 'Open')],
+    evalNow,
+  );
+  assert.equal(overlap.blockedForDays, 10);
+  assert.equal(overlap.ageSource, 'changelog');
+
+  // Negated strings must never trigger blocked duration
+  for (const [field, val] of [['status', 'Not Blocked'], ['status', 'Un-Blocked'], ['Flagged', 'Not an impediment']]) {
+    const neg = computeBlockedSince({ created: '2026-01-01T00:00:00Z' }, [h('10', field, 'Open', val)], evalNow);
+    assert.equal(neg.blockedForDays, null);
+  }
+
+  // Done + still flagged -> null
+  const doneFlag = computeBlockedSince(
+    { created: '2026-01-01T00:00:00Z', status: { name: 'Done', statusCategory: { key: 'done' } } },
+    [h('10', 'Flagged', null, 'Impediment')],
+    evalNow,
+  );
+  assert.equal(doneFlag.blockedForDays, null);
+
+  // Stale Blocked history on currently In Progress issue -> null
+  const stale = computeBlockedSince(
+    { created: '2026-01-01T00:00:00Z', status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } } },
+    [h('10', 'status', 'To Do', 'Blocked')],
+    evalNow,
+  );
+  assert.equal(stale.blockedForDays, null);
+
+  // Blocked -> Blocked without observed entry must not backdate to creation
+  const reSave = computeBlockedSince(
+    { created: '2026-01-01T00:00:00Z', status: { name: 'Blocked' } },
+    [h('10', 'status', 'Blocked', 'Blocked')],
+    evalNow,
+  );
+  assert.equal(reSave.blockedForDays, null);
+
+  // Truncated changelog explicitly returns changelog_truncated
+  const trunc = computeBlockedSince(
+    { created: '2026-01-01T00:00:00Z', status: { name: 'Blocked' } },
+    [h('10', 'status', 'Open', 'Blocked')],
+    evalNow,
+    { changelogTruncated: true },
+  );
+  assert.equal(trunc.blockedForDays, null);
+  assert.equal(trunc.ageSource, 'changelog_truncated');
+});
+
+test('rankUnblockers labels self-fallback contacts honestly and reports uncapped comment count while capping score at 20', () => {
+  const selfRanked = rankUnblockers([
+    { key: 'AB-1', isRoot: true, isSelfFallback: true, assignee: { name: 'Owner', accountId: 'a1' }, commenters: [{ name: 'Peer', accountId: 'a2', comments: 3 }] },
+  ]);
+  assert.equal(selfRanked[0].isFallbackContact, true);
+  assert.equal(selfRanked[0].isRootOwner, false);
+  assert.deepEqual(selfRanked[0].reasons, ['assignee of AB-1']);
+  assert.deepEqual(selfRanked[1].reasons, ['commented 3x on AB-1']);
+
+  const heavy = rankUnblockers([{ key: 'AB-2', commenters: [{ name: 'Pat', accountId: 'p1', comments: 37 }] }]);
+  assert.equal(heavy[0].score, 20);
+  assert.deepEqual(heavy[0].reasons, ['commented 37x on blocker AB-2']);
+});
+
+test('findDirectedCycles catches sibling and diamond cross-branch cycles with zero false cycles on DAGs', () => {
+  const sibling = new Map([
+    ['AB-1', ['AB-2', 'AB-3']],
+    ['AB-2', ['AB-3']],
+    ['AB-3', ['AB-2']],
+  ]);
+  assert.ok(findDirectedCycles(sibling, 'AB-1').length > 0);
+
+  const diamondCycle = new Map([
+    ['DC-1', ['DC-2', 'DC-3']],
+    ['DC-2', ['DC-4']],
+    ['DC-3', ['DC-4']],
+    ['DC-4', ['DC-3']],
+  ]);
+  assert.ok(findDirectedCycles(diamondCycle, 'DC-1').length > 0);
+
+  const dag = new Map([
+    ['D-1', ['D-2', 'D-3']],
+    ['D-2', ['D-4']],
+    ['D-3', ['D-4']],
+    ['D-4', []],
+  ]);
+  assert.deepEqual(findDirectedCycles(dag, 'D-1'), []);
+});
+
+test('sanitizeHttpUrl and sanitizeErrorText reject unsafe schemes and redact ARIs and accountIds', () => {
+  assert.equal(sanitizeHttpUrl('https://acme.atlassian.net/goal/1'), 'https://acme.atlassian.net/goal/1');
+  assert.equal(sanitizeHttpUrl('https://user:pass@acme.atlassian.net/goal/1'), 'https://acme.atlassian.net/goal/1');
+  assert.equal(sanitizeHttpUrl('javascript:alert(1)'), null);
+  assert.equal(sanitizeHttpUrl('data:text/html,hi'), null);
+
+  const redacted = sanitizeErrorText('Cannot read ari:cloud:identity::user/acct-99 accountId="712020:12345678-1234-1234" 557058:12345678-1234-1234');
+  assert.equal(redacted.includes('acct-99'), false);
+  assert.equal(redacted.includes('712020:12345678-1234-1234'), false);
+  assert.equal(redacted.includes('557058:12345678-1234-1234'), false);
 });

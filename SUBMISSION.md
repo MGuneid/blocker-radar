@@ -22,7 +22,7 @@ Blocked work is where delivery time goes to die. The context that explains a blo
 
 One shared multi-hop engine powers three read-only capabilities:
 
-1. **What is blocked?** — finds blocked or flagged work items in a project (resiliently adapting to each site's `Blocked` status, `Flagged = Impediment` field, or open inward `"is blocked by"` links) and computes true `blockedForDays` from Jira status/flag changelogs alongside total `issueAgeDays`.
+1. **What is blocked?** — finds blocked or flagged work items in a project (falling back to `Flagged = Impediment`, `status = "Blocked"`, or a bounded inward `"is blocked by"` link scan when the combined JQL query returns HTTP 400; scans the most recently updated Jira page(s) first) and computes true `blockedForDays` from Jira status/flag changelogs alongside total `issueAgeDays`.
 2. **What exactly is blocking this?** — walks the multi-hop `"is blocked by"` link chain up to 4 hops (cycle-safe, depth-bounded), hydrates every blocker via full Jira reads so assignees and timestamps are present, separates confirmed `rootBlockers` from unresolved `unknownFrontiers`, and loads 90-day comment authors and linked Atlassian goals.
 3. **Who can unblock it?** — ranks candidates across the full blocker chain: root-blocker and direct-blocker assignees first, then the most active recent commenters (keyed strictly by `accountId`), enriched with their Atlassian teams (`atlassianUserInTeams`), plus a one-click **Read-Only Escalation Brief** in the Issue Panel.
 
@@ -33,13 +33,13 @@ Design principles: every read runs **as the person asking** (`asUser`), partial 
 BlockerRadar is a Forge app (`nodejs22.x` runtime) integrating:
 - **Jira Cloud UI & REST v3:** A native UI Kit 2 `jira:issuePanel` (`@forge/react` + `@forge/bridge` + `@forge/resolver`) plus `asUser().requestJira` for resilient JQL searches, full blocker hydration, `statusCategory`-aware done detection, and changelog blocked-duration calculation.
 - **Rovo Agent & MCP Server:** A `rovo:agent` and `rovo:mcp` server sharing three `actionVerb: GET` actions with automatic screen-context and `serverInfo` base-URL resolution.
-- **Teamwork Graph API:** Curated GraphQL queries via `api.asUser().requestTeamworkGraph` (`jiraWorkItemComments`, `jiraWorkItemGoals`, `atlassianUserInTeams`) with `[company]_[operation]` validation, loop-safe 25-row `after` cursor paging, timeout/429 retries, and a 14-second latency budget.
+- **Teamwork Graph API:** Curated GraphQL queries via `api.asUser().requestTeamworkGraph` (`jiraWorkItemComments`, `jiraWorkItemGoals`, `atlassianUserInTeams`) with `[company]_[operation]` validation, loop-safe 25-row `after` cursor paging, timeout/429 retries, and a 14-second soft deadline budget.
 
 ## Testing instructions (judges)
 
 1. Install with the installation link: `<INSTALL_LINK>` (Jira; an org admin must approve the 8 read-only scopes, including 6 Teamwork Graph per-object scopes).
 2. Open any Jira work item in a project with `"blocks"` issue links or a `Blocked` status to see the **BlockerRadar** Issue Panel directly on the ticket (click **Escalation Brief** to view the copyable summary).
-3. Enable MCP tools (for the MCP bonus): **Atlassian Administration -> Apps -> Sites -> your site -> Connected apps -> BlockerRadar -> Details tab -> Tools -> "Expose tools to MCP-compatible apps" -> Enable tools**. Endpoint: `https://mcp.atlassian.com/forge/<appId>`.
+3. Enable MCP tools (for the MCP bonus): **Atlassian Administration -> Apps -> Sites -> your site -> Connected apps -> BlockerRadar -> Details tab -> Tools -> "Expose tools to MCP-compatible apps" -> Enable tools**. Endpoint: `https://mcp.atlassian.com/forge/<appId>`. Remote MCP users must complete the Atlassian user-consent prompt before calling tools (`asUser` permissions).
 4. Open Rovo Chat -> Change agent -> Browse agents -> **BlockerRadar**, and try the three conversation starters. For the richest test, seed a 2–3 hop `"blocks"` chain with assignees and comments on the **blocker** issues; on link-less issues, BlockerRadar reports no open `"is blocked by"` links or falls back to the item's own owner/commenters with an explicit note.
 5. No API keys or external services are needed. Rovo chat requires a paid-plan or trial Jira site; the native Issue Panel runs directly on the Jira issue screen.
 
@@ -53,7 +53,7 @@ BlockerRadar consumes the Teamwork Graph Preview API via curated queries for 90-
 
 ## Bonus write-up: Best Agents - Rovo/Assignable agents
 
-The `rovo:agent` combines three automation-safe GET actions, hardened `prompts/prompt.md` grounding (prompt-injection defense, `webUrl` fallback, cycle/frontier honesty), and multi-hop root-cause + owner-first ranking across 51 automated tests (`npm test`).
+The `rovo:agent` combines three automation-safe GET actions, hardened `prompts/prompt.md` grounding (prompt-injection defense, `webUrl` fallback, cycle/frontier/`hasMore`/`truncated` honesty), and multi-hop root-cause + owner-first ranking across 76 automated tests (`npm test`).
 
 ## Demo video
 

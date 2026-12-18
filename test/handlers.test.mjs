@@ -132,18 +132,26 @@ test('H06: blockedIssues returns structured error on malformed Jira search body 
   assert.ok(err500.error);
 });
 
-test('H07: blockedIssues reports hasMore via nextPageToken and omits changelog above 10 items', async () => {
-  const many = Array.from({ length: 11 }, (_, idx) => ({
-    key: `ORB-${idx + 1}`,
-    fields: { summary: `Item ${idx}`, status: { name: 'Blocked' }, created: '2026-12-01T00:00:00Z', issuelinks: [] },
-  }));
+test('H07: blockedIssues reports hasMore via nextPageToken and caps changelog reads at 25 items', async () => {
+  const many = Array.from({ length: 26 }, (_, idx) => {
+    const key = `ORB-${idx + 1}`;
+    mockState.issues.set(key, {
+      key,
+      fields: { created: '2026-12-01T00:00:00Z', status: { name: 'Blocked' } },
+      changelog: { histories: [] },
+    });
+    return {
+      key,
+      fields: { summary: `Item ${idx}`, status: { name: 'Blocked' }, created: '2026-12-01T00:00:00Z', issuelinks: [] },
+    };
+  });
   mockState.searchHandler = () => ({ status: 200, body: { issues: many, nextPageToken: 'tok-2' } });
   const res = await blockedIssues({ projectKey: 'ORB', ...BASE_CTX });
-  assert.equal(res.shownCount, 11);
+  assert.equal(res.shownCount, 26);
   assert.equal(res.hasMore, true);
-  assert.equal(res.items[0].blockedForDays, null);
+  assert.equal(mockState.jiraCalls.filter((u) => u.includes('expand=changelog')).length, 25);
   assert.ok(res.items[0].issueAgeDays >= 0);
-  assert.ok(res.notes.some((n) => n.includes('>10 items')));
+  assert.ok(res.notes.some((n) => n.includes('25 of 26 items')));
   assert.ok(res.notes.some((n) => n.includes('more exist')));
 });
 
@@ -516,7 +524,7 @@ test('H23: twgAll detects missing endCursor, repeated endCursor, non-OP query na
   const repeatedCursor = await twgAll('workItemComments', Q.workItemComments, { id: 'x', since: 'P90D' }, 'jiraWorkItemComments');
   assert.equal(repeatedCursor.complete, false);
   assert.equal(repeatedCursor.error, 'repeated-cursor');
-  assert.equal(repeatedCursor.nodes.length, 2);
+  assert.equal(repeatedCursor.nodes.length, 1);
 
   mockState.twgHandler = ({ query }) => {
     assert.match(query, /^\s*query blockerradar_customOp/);
@@ -646,4 +654,355 @@ test('H29: blockedIssues returns clean error when projectKey is missing everywhe
   const res = await blockedIssues({}, {});
   assert.ok(res.error);
   assert.equal(mockState.jiraCalls.length, 0);
+});
+
+test('H30: Rovo numeric context issueKey falls back to browse URL while rejecting suspicious traversal keys', async () => {
+  mockState.issues.set('FAA-1', {
+    id: '1',
+    key: 'FAA-1',
+    fields: { summary: 'Rovo item', status: { name: 'Blocked' }, created: '2026-12-01T00:00:00Z', issuelinks: [] },
+  });
+  const okRes = await blockerChain({
+    context: { cloudId: 'c-rovo', jira: { issueKey: 1, projectKey: 'FAA', url: 'https://mysite.atlassian.net/browse/FAA-1' } },
+  });
+  assert.equal(okRes.workItem.key, 'FAA-1');
+
+  const badRes = await blockerChain({
+    context: { jira: { issueKey: '../../admin', url: 'https://mysite.atlassian.net/browse/FAA-1' } },
+  });
+  assert.ok(badRes.error);
+});
+
+test('H31: installation.contexts toString() ARI resolves cloudId and rejects ambiguous multi-site contexts', async () => {
+  mockState.issues.set('CT-1', {
+    id: '101',
+    key: 'CT-1',
+    fields: { summary: 'Ctx item', status: { name: 'Blocked' }, created: '2026-12-01T00:00:00Z', issuelinks: [] },
+  });
+  await blockerChain(
+    { issueKey: 'CT-1', context: { siteUrl: 'https://ctx.atlassian.net' } },
+    { installation: { contexts: [{ cloudId: 'cloud-str', toString: () => 'ari:cloud:jira::site/cloud-str' }] } },
+  );
+  assert.ok(mockState.twgCalls.some((c) => c.variables.id === 'ari:cloud:jira:cloud-str:issue/101'));
+
+  mockState.twgCalls = [];
+  const ambig = await blockerChain(
+    { issueKey: 'CT-1', context: { siteUrl: 'https://ctx.atlassian.net' } },
+    {
+      installation: {
+        contexts: [
+          { cloudId: 'site-a', toString: () => 'ari:cloud:jira::site/site-a' },
+          { cloudId: 'site-b', toString: () => 'ari:cloud:jira::site/site-b' },
+        ],
+      },
+    },
+  );
+  assert.equal(mockState.twgCalls.length, 0);
+  assert.ok(ambig.notes.some((n) => n.includes('site context missing')));
+});
+
+test('H32: NEEDS_AUTHENTICATION_ERR propagates uncaught from Jira and TWG without retrying', async () => {
+  const needsAuth = Object.assign(new Error('Authentication Required'), { name: 'NEEDS_AUTHENTICATION_ERR', status: 401 });
+  mockState.issues.set('AU-1', needsAuth);
+  await assert.rejects(
+    () => panelHandler({ call: { functionKey: 'getBlockerBrief', payload: { issueKey: 'AU-1' } }, context: BASE_CTX.context }, {}),
+    (err) => err.name === 'NEEDS_AUTHENTICATION_ERR',
+  );
+
+  let twgAttempts = 0;
+  mockState.twgHandler = () => {
+    twgAttempts += 1;
+    return needsAuth;
+  };
+  await assert.rejects(
+    () => twg('workItemGoals', Q.workItemGoals, { id: workItemAri('c', '1') }),
+    (err) => err.name === 'NEEDS_AUTHENTICATION_ERR',
+  );
+  assert.equal(twgAttempts, 1);
+});
+
+test('H33: deadline exhaustion preserves unknownFrontiers, suppresses self-fallback, reports actual count, and exposes truncated/cycles on whoCanUnblock', async () => {
+  const realNow = Date.now;
+  let now = 1_800_000_000_000;
+  Date.now = () => now;
+  try {
+    mockState.issues.set('DL-1', () => {
+      now += 15_000;
+      return {
+        id: '1',
+        key: 'DL-1',
+        fields: {
+          status: { name: 'Blocked' },
+          assignee: { displayName: 'SelfOwner', accountId: 'acc-self' },
+          issuelinks: [{ type: { name: 'Blocks' }, inwardIssue: { key: 'DL-2', fields: { status: { name: 'Open' } } } }],
+        },
+      };
+    });
+    mockState.issues.set('DL-2', { id: '2', key: 'DL-2', fields: { status: { name: 'Open' }, issuelinks: [] } });
+    const res = await whoCanUnblock({ issueKey: 'DL-1', ...BASE_CTX });
+    assert.equal(res.truncated, true);
+    assert.deepEqual(res.cycles, []);
+    assert.equal(res.depth, 0);
+    assert.deepEqual(res.unknownFrontiers, ['DL-2']);
+    assert.deepEqual(res.candidates, []);
+    assert.equal(res.notes.some((n) => n.includes('truncated after 12')), false);
+    assert.equal(res.notes.some((n) => n.includes('no open "is blocked by" links')), false);
+    assert.ok(res.notes.some((n) => n.includes('linked goals skipped')));
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('H34: whoCanUnblock self-loop reports cycle instead of no open blocker links', async () => {
+  mockState.issues.set('SL-1', {
+    id: '1',
+    key: 'SL-1',
+    fields: {
+      status: { name: 'Blocked' },
+      issuelinks: [{ type: { name: 'Blocks' }, inwardIssue: { key: 'SL-1', fields: { status: { name: 'Blocked' } } } }],
+    },
+  });
+  const res = await whoCanUnblock({ issueKey: 'SL-1', ...BASE_CTX });
+  assert.deepEqual(res.cycles, ['SL-1 -> SL-1']);
+  assert.equal(res.truncated, false);
+  assert.match(res.answer, /blocker cycle/i);
+});
+
+test('H35: doneNow skips TWG/grandchildren, reconciles parent blockedByKeys, and flags missing issuelinks as frontier', async () => {
+  const link = (k) => ({ type: { name: 'Blocks' }, inwardIssue: { key: k, fields: { status: { name: 'Open' } } } });
+  mockState.issues.set('GH-1', { id: '1', key: 'GH-1', fields: { status: { name: 'Blocked' }, issuelinks: [link('GH-2'), link('GH-4')] } });
+  mockState.issues.set('GH-2', {
+    id: '2',
+    key: 'GH-2',
+    fields: {
+      status: { name: 'Done', statusCategory: { key: 'done' } },
+      issuelinks: [link('GH-1'), { type: { name: 'Blocks' }, inwardIssue: { key: 'GH-3', fields: { status: { name: 'Done', statusCategory: { key: 'done' } } } } }],
+    },
+  });
+  mockState.issues.set('GH-4', { id: '4', key: 'GH-4', fields: { status: { name: 'Open' }, issuelinks: [link('GH-5')] } });
+  mockState.issues.set('GH-5', { id: '5', key: 'GH-5', fields: { status: { name: 'Done', statusCategory: { key: 'done' } }, issuelinks: [] } });
+
+  const res = await blockerChain({ issueKey: 'GH-1', ...BASE_CTX });
+  assert.deepEqual(res.cycles, []);
+  assert.deepEqual(res.resolvedBlockers.sort(), ['GH-2', 'GH-5']);
+  assert.deepEqual(res.openBlockers[0].blockedByKeys, []);
+  assert.deepEqual(res.rootBlockers, ['GH-4']);
+  assert.equal(mockState.twgCalls.some((c) => c.variables.id?.endsWith('/2')), false);
+
+  mockState.issues.set('ML-1', { id: '10', key: 'ML-1', fields: { status: { name: 'Blocked' }, issuelinks: [link('ML-2')] } });
+  mockState.issues.set('ML-2', { id: '11', key: 'ML-2', fields: { status: { name: 'Open' } } });
+  const missing = await blockerChain({ issueKey: 'ML-1', ...BASE_CTX });
+  assert.deepEqual(missing.rootBlockers, []);
+  assert.deepEqual(missing.unknownFrontiers, ['ML-2']);
+});
+
+test('H36: cross-branch sibling and diamond cycles are detected by post-BFS 3-color DFS', async () => {
+  const link = (k) => ({ type: { name: 'Blocks' }, inwardIssue: { key: k, fields: { status: { name: 'Open' } } } });
+  mockState.issues.set('AB-1', { id: '1', key: 'AB-1', fields: { status: { name: 'Blocked' }, issuelinks: [link('AB-2'), link('AB-3')] } });
+  mockState.issues.set('AB-2', { id: '2', key: 'AB-2', fields: { status: { name: 'Open' }, issuelinks: [link('AB-3')] } });
+  mockState.issues.set('AB-3', { id: '3', key: 'AB-3', fields: { status: { name: 'Open' }, issuelinks: [link('AB-2')] } });
+  const sib = await blockerChain({ issueKey: 'AB-1', ...BASE_CTX });
+  assert.ok(sib.cycles.length > 0);
+  assert.deepEqual(sib.rootBlockers, []);
+
+  mockState.issues.set('DC-1', { id: '11', key: 'DC-1', fields: { status: { name: 'Blocked' }, issuelinks: [link('DC-2'), link('DC-3')] } });
+  mockState.issues.set('DC-2', { id: '12', key: 'DC-2', fields: { status: { name: 'Open' }, issuelinks: [link('DC-4')] } });
+  mockState.issues.set('DC-3', { id: '13', key: 'DC-3', fields: { status: { name: 'Open' }, issuelinks: [link('DC-4')] } });
+  mockState.issues.set('DC-4', { id: '14', key: 'DC-4', fields: { status: { name: 'Open' }, issuelinks: [link('DC-3')] } });
+  const dc = await blockerChain({ issueKey: 'DC-1', ...BASE_CTX });
+  assert.ok(dc.cycles.length > 0);
+  assert.deepEqual(dc.rootBlockers, []);
+});
+
+test('H37: paginated changelog recovers older transition and reports truncation when page 2 fails', async () => {
+  const tenDaysAgo = new Date(Date.now() - 10 * 86_400_000 - 3_600_000).toISOString();
+  const noise = Array.from({ length: 2 }, (_, i) => ({
+    created: new Date(Date.now() - (i + 1) * 3_600_000).toISOString(),
+    items: [{ field: 'summary', fromString: 'a', toString: 'b' }],
+  }));
+  mockState.issues.set('CL-1', {
+    id: '1',
+    key: 'CL-1',
+    fields: { status: { name: 'Blocked' }, created: new Date(Date.now() - 20 * 86_400_000).toISOString(), issuelinks: [] },
+    changelog: { total: 3, maxResults: 2, histories: noise },
+  });
+  mockState.changelogHandler = () => ({
+    status: 200,
+    body: { total: 3, values: [{ created: tenDaysAgo, items: [{ field: 'status', fromString: 'Open', toString: 'Blocked' }] }] },
+  });
+  const ok = await blockerChain({ issueKey: 'CL-1', ...BASE_CTX });
+  assert.equal(ok.workItem.blockedForDays, 10);
+  assert.equal(ok.workItem.ageSource, 'changelog');
+
+  mockState.changelogHandler = () => ({ status: 503, body: { errorMessages: ['unavailable'] } });
+  const trunc = await blockerChain({ issueKey: 'CL-1', ...BASE_CTX });
+  assert.equal(trunc.workItem.blockedForDays, null);
+  assert.equal(trunc.workItem.ageSource, 'changelog_truncated');
+  assert.ok(trunc.notes.some((n) => n.includes('truncated')));
+});
+
+test('H38: conflicting payload cloudId skips serverUrlCache so site URLs are never poisoned', async () => {
+  mockState.issues.set('CF-1', { id: '1', key: 'CF-1', fields: { status: { name: 'Blocked' }, issuelinks: [] } });
+  mockState.serverInfo = { status: 200, body: { baseUrl: 'https://tenant-a.atlassian.net' } };
+  await blockerChain({ issueKey: 'CF-1', context: { cloudId: 'conflict-B' } }, { cloudId: 'real-A' });
+
+  mockState.serverInfo = { status: 200, body: { baseUrl: 'https://tenant-b.atlassian.net' } };
+  const second = await blockerChain({ issueKey: 'CF-1' }, { cloudId: 'conflict-B' });
+  assert.equal(second.workItem.webUrl, 'https://tenant-b.atlassian.net/browse/CF-1');
+});
+
+test('H39: twg retries Rate limit exceeded, rejects missing pageInfo, rejects NaN ARI, and redacts ARIs', async () => {
+  assert.equal(workItemAri('A', NaN), null);
+
+  let attempts = 0;
+  mockState.twgHandler = () => {
+    attempts += 1;
+    if (attempts === 1) {
+      return { body: { errors: [{ message: 'Rate limit exceeded', extensions: { classification: 'DataFetchingException' } }] } };
+    }
+    return { body: { data: { atlassianUserInTeams: { edges: [], pageInfo: { hasNextPage: false } } } } };
+  };
+  const retried = await twgAll('userTeams', Q.userTeams, { userId: userAri('u1') }, 'atlassianUserInTeams');
+  assert.equal(retried.ok, true);
+  assert.equal(attempts, 2);
+
+  mockState.twgHandler = () => ({ body: { data: { atlassianUserInTeams: { edges: [] } } } });
+  const noPageInfo = await twgAll('userTeams', Q.userTeams, { userId: userAri('u1') }, 'atlassianUserInTeams');
+  assert.equal(noPageInfo.complete, false);
+  assert.equal(noPageInfo.error, 'missing-page-info');
+
+  mockState.twgHandler = () => ({ body: { errors: [{ message: 'Cannot read ari:cloud:identity::user/secret-acct-7' }] } });
+  const redacted = await twg('userTeams', Q.userTeams, { userId: userAri('u1') });
+  assert.equal(redacted.error.includes('secret-acct-7'), false);
+});
+
+test('H40: account-less commenters aggregate by normalized name before slicing top 5', async () => {
+  mockState.issues.set('RK-1', {
+    id: '1',
+    key: 'RK-1',
+    fields: { status: { name: 'Blocked' }, issuelinks: [{ type: { name: 'Blocks' }, inwardIssue: { key: 'RK-2', fields: { status: { name: 'Open' } } } }] },
+  });
+  mockState.issues.set('RK-2', { id: '2', key: 'RK-2', fields: { status: { name: 'Open' }, issuelinks: [] } });
+  const bot = Array.from({ length: 6 }, (_, i) => ({
+    node: { createdAt: `2026-12-0${i + 1}T00:00:00Z`, author: { name: 'Automation for Jira', accountId: null } },
+  }));
+  mockState.twgHandler = ({ operationName }) => {
+    if (operationName === 'blockerradar_workItemComments') {
+      return {
+        body: {
+          data: {
+            jiraWorkItemComments: {
+              edges: [
+                ...bot,
+                { node: { createdAt: '2026-12-10T00:00:00Z', author: { name: 'Sam', accountId: 'acc-sam' } } },
+                { node: { createdAt: '2026-12-11T00:00:00Z', author: { name: 'Zoe', accountId: 'acc-zoe' } } },
+              ],
+              pageInfo: { hasNextPage: false },
+            },
+          },
+        },
+      };
+    }
+    return { body: { data: { jiraWorkItemGoals: { edges: [], pageInfo: { hasNextPage: false } }, atlassianUserInTeams: { edges: [], pageInfo: { hasNextPage: false } } } } };
+  };
+  const res = await whoCanUnblock({ issueKey: 'RK-1', ...BASE_CTX });
+  const names = res.candidates.map((c) => c.name);
+  assert.ok(names.includes('Sam') && names.includes('Zoe'));
+  assert.equal(res.candidates.find((c) => c.name === 'Automation for Jira').score, 6);
+});
+
+test('H41: blockedIssues sorts known blockedForDays first, notes item 500s, and paginates open-links-fallback safely', async () => {
+  const iso = (d) => new Date(Date.now() - d * 86_400_000 - 3_600_000).toISOString();
+  mockState.searchHandler = () => ({
+    status: 200,
+    body: {
+      isLast: true,
+      issues: [
+        { key: 'ST-1', fields: { status: { name: 'Blocked' }, created: iso(100), issuelinks: [] } },
+        { key: 'ST-2', fields: { status: { name: 'Blocked' }, created: iso(10), issuelinks: [] } },
+        { key: 'ST-3', fields: { status: { name: 'Blocked' }, created: iso(30), issuelinks: [] } },
+      ],
+    },
+  });
+  mockState.issues.set('ST-1', { key: 'ST-1', fields: { status: { name: 'Blocked' }, created: iso(100) }, changelog: { histories: [{ created: iso(2), items: [{ field: 'status', fromString: 'Open', toString: 'Blocked' }] }] } });
+  mockState.issues.set('ST-2', { key: 'ST-2', fields: { status: { name: 'Blocked' }, created: iso(10) }, changelog: { histories: [{ created: iso(10), items: [{ field: 'status', fromString: 'Open', toString: 'Blocked' }] }] } });
+  mockState.issues.set('ST-3', { status: 500, body: { errorMessages: ['boom'] } });
+
+  const sorted = await blockedIssues({ projectKey: 'ST', ...BASE_CTX });
+  assert.deepEqual(sorted.items.map((i) => i.key), ['ST-2', 'ST-1', 'ST-3']);
+  assert.ok(sorted.notes.some((n) => n.includes('ST-3') && n.includes('could not be read')));
+
+  let pageCalls = 0;
+  mockState.searchHandler = (jql, params) => {
+    if (jql.includes('Blocked') || jql.includes('Flagged')) return { status: 400, body: {} };
+    pageCalls += 1;
+    if (params.get('nextPageToken') === 'p2') {
+      return {
+        status: 200,
+        body: {
+          isLast: true,
+          issues: [{ key: 'PG-9', fields: { status: { name: 'Open' }, created: iso(5), issuelinks: [{ type: { name: 'Blocks' }, inwardIssue: { key: 'PG-10', fields: { status: { name: 'Open' } } } }] } }],
+        },
+      };
+    }
+    return { status: 200, body: { isLast: false, nextPageToken: 'p2', issues: [{ key: 'PG-1', fields: { status: { name: 'Open' }, issuelinks: [] } }] } };
+  };
+  mockState.issues.set('PG-9', { key: 'PG-9', fields: { status: { name: 'Open' }, created: iso(5) }, changelog: { histories: [] } });
+  const paged = await blockedIssues({ projectKey: 'PG', ...BASE_CTX });
+  assert.equal(pageCalls, 2);
+  assert.equal(paged.shownCount, 1);
+  assert.equal(paged.items[0].key, 'PG-9');
+  assert.equal(paged.hasMore, false);
+});
+
+test('H42: goalsOf strips unsafe goal URLs and whoCanUnblock notes top-5 team cap', async () => {
+  mockState.issues.set('GT-1', {
+    id: '1',
+    key: 'GT-1',
+    fields: { status: { name: 'Blocked' }, issuelinks: [{ type: { name: 'Blocks' }, inwardIssue: { key: 'GT-2', fields: { status: { name: 'Open' } } } }] },
+  });
+  mockState.issues.set('GT-2', { id: '2', key: 'GT-2', fields: { status: { name: 'Open' }, issuelinks: [] } });
+  mockState.twgHandler = ({ operationName }) => {
+    if (operationName === 'blockerradar_workItemGoals') {
+      return {
+        body: {
+          data: {
+            jiraWorkItemGoals: {
+              edges: [
+                { node: { name: 'Safe', url: 'https://acme.atlassian.net/goal/1' } },
+                { node: { name: 'Evil', url: 'javascript:alert(1)' } },
+              ],
+              pageInfo: { hasNextPage: false },
+            },
+          },
+        },
+      };
+    }
+    if (operationName === 'blockerradar_workItemComments') {
+      return {
+        body: {
+          data: {
+            jiraWorkItemComments: {
+              edges: Array.from({ length: 5 }, (_, i) => ({ node: { createdAt: '2026-12-10T00:00:00Z', author: { name: `Dev${i}`, accountId: `acc-${i}` } } })),
+              pageInfo: { hasNextPage: false },
+            },
+          },
+        },
+      };
+    }
+    return { body: { data: { atlassianUserInTeams: { edges: [], pageInfo: { hasNextPage: false } } } } };
+  };
+  mockState.issues.get('GT-2').fields.assignee = { displayName: 'Owner', accountId: 'acc-owner' };
+  const chain = await blockerChain({ issueKey: 'GT-1', ...BASE_CTX });
+  assert.equal(chain.goals[0].url, 'https://acme.atlassian.net/goal/1');
+  assert.equal(chain.goals[1].url, null);
+  const res = await whoCanUnblock({ issueKey: 'GT-1', ...BASE_CTX });
+  assert.ok(res.notes.some((n) => n.includes('top 5 candidates')));
+});
+
+test('H43: prompt.md covers hasMore and truncated honesty rules', async () => {
+  const fs = await import('node:fs');
+  const prompt = fs.readFileSync(path.resolve('prompts/prompt.md'), 'utf8');
+  assert.match(prompt, /hasMore/);
+  assert.match(prompt, /truncated/);
 });

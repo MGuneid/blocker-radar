@@ -6,7 +6,8 @@ export const ISSUE_KEY_RE = /^[A-Z][A-Z0-9_]{0,30}-[1-9][0-9]*$/;
 export const OP_NAME_RE = /^[A-Za-z0-9]{3,}_[A-Za-z0-9_]{4,}$/;
 
 const BLOCKED_STATUS_RE = /\bblocked\b/i;
-const UNBLOCKED_STATUS_RE = /\bunblocked\b/i;
+const NEGATED_BLOCKED_RE = /\b(not|no\s+longer|non|un)[\s_-]*blocked\b|\bunblocked\b/i;
+const NEGATED_IMPEDIMENT_RE = /\b(not|no)\s+(an?\s+)?impediment\b/i;
 const BROWSE_KEY_RE = /\/browse\/([A-Za-z][A-Za-z0-9_]{0,30}-[1-9][0-9]*)(?:[/?#]|$)/;
 
 export function normalizeProjectKey(value) {
@@ -39,9 +40,32 @@ export function extractSiteUrlFromJiraUrl(jiraUrl) {
   }
 }
 
+export function sanitizeHttpUrl(raw) {
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (!text) return null;
+  try {
+    const u = new URL(text);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    u.username = '';
+    u.password = '';
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function sanitizeErrorText(raw) {
+  return String(raw ?? '')
+    .replace(/ari:cloud:[^\s"'(),;]+/gi, '[redacted-ari]')
+    .replace(/accountId(["':=\s]+)[A-Za-z0-9:_-]+/gi, 'accountId=[redacted]')
+    .replace(/\b[0-9a-f]{6,}:[0-9a-f-]{16,}\b/gi, '[redacted-id]');
+}
+
 export function isDoneStatus(name, statusCategoryKey) {
-  if (typeof statusCategoryKey === 'string' && statusCategoryKey.trim().toLowerCase() === 'done') {
-    return true;
+  if (typeof statusCategoryKey === 'string' && statusCategoryKey.trim()) {
+    const cat = statusCategoryKey.trim().toLowerCase();
+    if (cat === 'done') return true;
+    if (cat === 'new' || cat === 'indeterminate') return false;
   }
   return typeof name === 'string' && DONE_STATUSES.test(name.trim());
 }
@@ -65,62 +89,109 @@ export function ageDays(createdIso, now = Date.now()) {
 
 const isBlockedStatusName = (val) => {
   const s = String(val || '').trim();
-  return BLOCKED_STATUS_RE.test(s) && !UNBLOCKED_STATUS_RE.test(s);
+  if (!s || NEGATED_BLOCKED_RE.test(s)) return false;
+  return BLOCKED_STATUS_RE.test(s);
 };
 
-const isFlaggedImpediment = (val) => String(val || '').toLowerCase().includes('impediment');
+const flagText = (val) => {
+  if (Array.isArray(val)) {
+    return val.map((x) => (x && typeof x === 'object' ? (x.value ?? x.name ?? '') : String(x ?? ''))).join(' ');
+  }
+  return String(val ?? '');
+};
+
+const isFlaggedImpediment = (val) => {
+  const s = flagText(val).trim();
+  if (!s || NEGATED_IMPEDIMENT_RE.test(s)) return false;
+  return s.toLowerCase().includes('impediment');
+};
 
 // Walk Jira changelog histories chronologically to find when the current continuous
-// Blocked status or Flagged=Impediment interval began without conflating it with issue creation age.
-export function computeBlockedSince(issueFields, changelogHistories, now = Date.now()) {
+// union of Blocked status or Flagged=Impediment began without conflating it with issue creation age.
+export function computeBlockedSince(issueFields, changelogHistories, now = Date.now(), opts = {}) {
   const createdIso = issueFields?.created ?? null;
   const issueAgeDays = ageDays(createdIso, now);
+  const statusObj = issueFields?.status;
+  const statusName = typeof statusObj?.name === 'string' ? statusObj.name.trim() : '';
+  const statusCat = typeof statusObj?.statusCategory?.key === 'string' ? statusObj.statusCategory.key : null;
+
+  if (statusObj && isDoneStatus(statusName, statusCat)) {
+    return {
+      blockedForDays: null,
+      blockedSince: null,
+      issueAgeDays,
+      ageSource: 'created_fallback',
+    };
+  }
+
+  if (opts?.changelogTruncated === true) {
+    return {
+      blockedForDays: null,
+      blockedSince: null,
+      issueAgeDays,
+      ageSource: 'changelog_truncated',
+    };
+  }
+
   const histories = Array.isArray(changelogHistories)
     ? [...changelogHistories]
         .filter((h) => h && typeof h === 'object' && Number.isFinite(Date.parse(h.created)))
         .sort((a, b) => Date.parse(a.created) - Date.parse(b.created))
     : [];
 
-  let blockedSinceStatus = null;
-  let blockedSinceFlag = null;
+  let statusBlocked = false;
+  let flagBlocked = false;
   let sawStatus = false;
   let sawFlag = false;
-
   for (const h of histories) {
     const items = Array.isArray(h.items) ? h.items : [];
     for (const item of items) {
       const field = String(item?.field || '').toLowerCase();
-      if (field === 'status') {
-        if (!sawStatus && isBlockedStatusName(item.fromString)) {
-          blockedSinceStatus = createdIso || h.created;
-        }
+      if (field === 'status' && !sawStatus) {
         sawStatus = true;
-        if (isBlockedStatusName(item.toString)) {
-          if (!blockedSinceStatus) blockedSinceStatus = h.created;
-        } else {
-          blockedSinceStatus = null;
-        }
-      } else if (field === 'flagged') {
-        if (!sawFlag && isFlaggedImpediment(item.fromString)) {
-          blockedSinceFlag = createdIso || h.created;
-        }
+        statusBlocked = isBlockedStatusName(item.fromString);
+      } else if (field === 'flagged' && !sawFlag) {
         sawFlag = true;
-        if (isFlaggedImpediment(item.toString)) {
-          if (!blockedSinceFlag) blockedSinceFlag = h.created;
-        } else {
-          blockedSinceFlag = null;
-        }
+        flagBlocked = isFlaggedImpediment(item.fromString);
       }
+    }
+    if (sawStatus && sawFlag) break;
+  }
+
+  // Only start an interval when an explicit false -> true transition is observed in history.
+  let unionSince = null;
+  for (const h of histories) {
+    const items = Array.isArray(h.items) ? h.items : [];
+    const prevUnion = statusBlocked || flagBlocked;
+    for (const item of items) {
+      const field = String(item?.field || '').toLowerCase();
+      if (field === 'status') {
+        statusBlocked = isBlockedStatusName(item.toString);
+      } else if (field === 'flagged') {
+        flagBlocked = isFlaggedImpediment(item.toString);
+      }
+    }
+    const nextUnion = statusBlocked || flagBlocked;
+    if (!prevUnion && nextUnion) {
+      unionSince = h.created;
+    } else if (prevUnion && !nextUnion) {
+      unionSince = null;
     }
   }
 
-  const candidates = [blockedSinceStatus, blockedSinceFlag].filter((iso) => Number.isFinite(Date.parse(iso)));
-  if (candidates.length > 0) {
-    candidates.sort((a, b) => Date.parse(a) - Date.parse(b));
-    const blockedSince = candidates[0];
+  // Reconcile against live Jira fields when present so stale history cannot claim an active block.
+  const currentStatusBlocked = statusName ? isBlockedStatusName(statusName) : null;
+  const flagProp = issueFields && typeof issueFields === 'object'
+    ? ['flagged', 'Flagged', 'customfield_10021'].find((k) => Object.prototype.hasOwnProperty.call(issueFields, k))
+    : undefined;
+  const currentFlagBlocked = flagProp ? isFlaggedImpediment(issueFields[flagProp]) : null;
+  if (currentStatusBlocked === false) statusBlocked = false;
+  if (currentFlagBlocked === false) flagBlocked = false;
+
+  if ((statusBlocked || flagBlocked) && unionSince && Number.isFinite(Date.parse(unionSince))) {
     return {
-      blockedForDays: ageDays(blockedSince, now),
-      blockedSince,
+      blockedForDays: ageDays(unionSince, now),
+      blockedSince: unionSince,
       issueAgeDays,
       ageSource: 'changelog',
     };
@@ -185,9 +256,21 @@ export function hydrateBlocker(linkBlocker, fullIssue) {
   const statusKnown = Boolean(statusName || statusCategoryKey);
 
   const assigneeObj = hasOwn('assignee') ? f.assignee : undefined;
-  const assignee = assigneeObj === undefined ? (base.assignee ?? null) : (assigneeObj?.displayName ?? null);
-  const assigneeAccountId =
-    assigneeObj === undefined ? (base.assigneeAccountId ?? null) : (assigneeObj?.accountId ?? null);
+  let assignee = null;
+  let assigneeAccountId = null;
+  if (assigneeObj === undefined) {
+    assignee = base.assignee ?? null;
+    assigneeAccountId = base.assigneeAccountId ?? null;
+  } else if (assigneeObj && typeof assigneeObj === 'object') {
+    const incomingName = typeof assigneeObj.displayName === 'string' && assigneeObj.displayName.trim()
+      ? assigneeObj.displayName
+      : null;
+    const incomingId = typeof assigneeObj.accountId === 'string' && assigneeObj.accountId.trim()
+      ? assigneeObj.accountId
+      : null;
+    assigneeAccountId = incomingId ?? (incomingName && incomingName === base.assignee ? (base.assigneeAccountId ?? null) : null);
+    assignee = incomingName ?? (incomingId && incomingId === base.assigneeAccountId ? (base.assignee ?? null) : null);
+  }
 
   return {
     ...base,
@@ -209,10 +292,42 @@ export function openBlockers(blockers) {
   return Array.isArray(blockers) ? blockers.filter((b) => !b?.done) : [];
 }
 
+// Detect all directed cycles across the observed open blocker graph using 3-color DFS.
+// Catches self-loops, 2-cycles, sibling cycles, and diamond cross-branch cycles without false alerts on DAGs.
+export function findDirectedCycles(adjacencyMap, startKey) {
+  const color = new Map();
+  const cycles = [];
+  const seenCycles = new Set();
+
+  const visit = (u) => {
+    color.set(u, 1);
+    const neighbors = adjacencyMap.get(u) || [];
+    for (const v of neighbors) {
+      const state = color.get(v) || 0;
+      if (state === 1) {
+        const edge = `${u} -> ${v}`;
+        if (!seenCycles.has(edge)) {
+          seenCycles.add(edge);
+          cycles.push(edge);
+        }
+      } else if (state === 0 && adjacencyMap.has(v)) {
+        visit(v);
+      }
+    }
+    color.set(u, 2);
+  };
+
+  if (startKey && adjacencyMap.has(startKey)) visit(startKey);
+  for (const k of adjacencyMap.keys()) {
+    if ((color.get(k) || 0) === 0) visit(k);
+  }
+  return cycles;
+}
+
 // Normalize a blocker tree into depth-annotated stats.
 // Only nodes with `expanded === true` and zero open `blockedByKeys` are confirmed terminal roots;
-// depth-capped or unreadable nodes become `unknownFrontiers` instead of false root causes.
-export function summarizeBlockerTree(nodes = [], cycles = []) {
+// depth-capped, unexpanded, queued-at-deadline, or unreadable nodes become `unknownFrontiers`.
+export function summarizeBlockerTree(nodes = [], cycles = [], extraFrontiers = []) {
   const list = Array.isArray(nodes) ? nodes : [];
   let maxDepth = 0;
   const roots = [];
@@ -234,6 +349,10 @@ export function summarizeBlockerTree(nodes = [], cycles = []) {
     }
   }
 
+  for (const k of Array.isArray(extraFrontiers) ? extraFrontiers : []) {
+    if (typeof k === 'string' && k.trim()) unknownFrontiers.push(k.trim());
+  }
+
   return {
     depth: maxDepth,
     rootBlockers: [...new Set(roots)],
@@ -247,7 +366,14 @@ export function summarizeBlockerTree(nodes = [], cycles = []) {
 // 2) Active commenters ranked by capped comment volume, deterministic name tie-break.
 export function rankUnblockers(blockersDetailed) {
   const people = new Map();
-  const add = (name, accountId, blockerKey, reason, score, { isOwner = false, isRootOwner = false } = {}) => {
+  const add = (
+    name,
+    accountId,
+    blockerKey,
+    reason,
+    score,
+    { isOwner = false, isRootOwner = false, isFallbackContact = false } = {},
+  ) => {
     const cleanName = typeof name === 'string' ? name.trim() : '';
     if (!cleanName || cleanName.toLowerCase() === 'unknown') return;
     const cleanId = typeof accountId === 'string' && accountId.trim() ? accountId.trim() : null;
@@ -257,11 +383,13 @@ export function rankUnblockers(blockersDetailed) {
       accountId: cleanId,
       isOwner: false,
       isRootOwner: false,
+      isFallbackContact: false,
       score: 0,
       reasons: [],
     };
     if (isOwner) row.isOwner = true;
     if (isRootOwner) row.isRootOwner = true;
+    if (isFallbackContact) row.isFallbackContact = true;
     row.score += score;
     if (!row.reasons.includes(reason)) row.reasons.push(reason);
     people.set(mapKey, row);
@@ -269,26 +397,32 @@ export function rankUnblockers(blockersDetailed) {
 
   for (const b of blockersDetailed || []) {
     if (!b || typeof b !== 'object') continue;
+    const selfFallback = Boolean(b.isSelfFallback);
     if (b.assignee?.name) {
       add(
         b.assignee.name,
         b.assignee.accountId,
         b.key,
-        `assignee of blocker ${b.key}`,
+        selfFallback ? `assignee of ${b.key}` : `assignee of blocker ${b.key}`,
         100,
-        { isOwner: true, isRootOwner: Boolean(b.isRoot) },
+        {
+          isOwner: true,
+          isRootOwner: !selfFallback && Boolean(b.isRoot),
+          isFallbackContact: selfFallback,
+        },
       );
     }
     for (const c of b.commenters || []) {
       const raw = Number(c?.comments);
-      const count = Number.isFinite(raw) && raw > 0 ? Math.min(Math.floor(raw), 20) : 0;
-      if (count <= 0) continue;
+      const observed = Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+      if (observed <= 0) continue;
+      const score = Math.min(observed, 20);
       add(
         c?.name,
         c?.accountId,
         b.key,
-        `commented ${count}x on blocker ${b.key}`,
-        count,
+        selfFallback ? `commented ${observed}x on ${b.key}` : `commented ${observed}x on blocker ${b.key}`,
+        score,
       );
     }
   }
@@ -325,8 +459,8 @@ export function buildEscalationBrief(chainData, unblockData) {
 
   const lines = [`Blocker brief for ${key} (${status}, ${ageText})`];
   if (roots.length > 0) lines.push(`Root blocker(s): ${roots.join(', ')}`);
-  else if (frontiers.length > 0) lines.push(`Unresolved frontier(s): ${frontiers.join(', ')}`);
-  else if (cycles.length > 0) lines.push(`Cycle detected: ${cycles.join('; ')}`);
+  if (frontiers.length > 0) lines.push(`Unresolved frontier(s): ${frontiers.join(', ')}`);
+  if (cycles.length > 0) lines.push(`Cycle detected: ${cycles.join('; ')}`);
 
   if (candidates.length > 0) {
     const who = candidates
