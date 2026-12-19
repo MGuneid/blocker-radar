@@ -79,11 +79,18 @@ async function flagImpediment(token, key, flagFieldId) {
 }
 
 async function linkBlocks(token, blockedKey, blockerKey) {
+  const blockedIssue = await api(token, 'GET', `/rest/api/3/issue/${blockedKey}?fields=issuelinks`);
+  for (const link of blockedIssue.fields?.issuelinks || []) {
+    if (link.type?.name === 'Blocks' && link.outwardIssue?.key === blockerKey) {
+      await api(token, 'DELETE', `/rest/api/3/issueLink/${link.id}`);
+      console.log(`Removed reversed link ${blockedKey} -> ${blockerKey}`);
+    }
+  }
   try {
     await api(token, 'POST', '/rest/api/3/issueLink', {
       type: { name: 'Blocks' },
-      inwardIssue: { key: blockedKey },
-      outwardIssue: { key: blockerKey },
+      inwardIssue: { key: blockerKey },
+      outwardIssue: { key: blockedKey },
     });
   } catch (err) {
     if (!err.message.includes('already')) throw err;
