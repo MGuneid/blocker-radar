@@ -15,5 +15,8 @@
     "@forge/resolver": "2.0.2",
     "react": "^18.2.0"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "overrides": {
+    "prosemirror-view": "^1.42.3"
+  }
 }
