@@ -10,7 +10,8 @@ modules:
   rovo:agent:
     - key: blocker-radar-agent
       name: BlockerRadar
-      description: Explains what blocks a Jira work item and who can unblock it, from Jira links and Teamwork Graph.
+      description: Explains what blocks a Jira work item and who can unblock it, from
+        Jira links and Teamwork Graph.
       prompt: resource:agent-prompt;prompt.md
       conversationStarters:
         - What is blocking this work item?
@@ -40,7 +41,8 @@ modules:
           title: Project key
           type: string
           required: false
-          description: The Jira project key, for example ORB. Leave empty to use the project open on screen.
+          description: The Jira project key, for example ORB. Leave empty to use the
+            project open on screen.
     - key: blocker-chain
       name: Blocker chain
       function: blockerChain
@@ -53,7 +55,8 @@ modules:
           title: Work item key
           type: string
           required: false
-          description: The Jira work item key, for example ORB-12. Leave empty to use the work item open on screen.
+          description: The Jira work item key, for example ORB-12. Leave empty to use the
+            work item open on screen.
     - key: who-can-unblock
       name: Who can unblock
       function: whoCanUnblock
@@ -66,7 +69,8 @@ modules:
           title: Work item key
           type: string
           required: false
-          description: The Jira work item key, for example ORB-12. Leave empty to use the work item open on screen.
+          description: The Jira work item key, for example ORB-12. Leave empty to use the
+            work item open on screen.
   function:
     - key: blockedIssues
       handler: index.blockedIssues
@@ -94,4 +98,4 @@ permissions:
 app:
   runtime:
     name: nodejs22.x
-  id: ari:cloud:ecosystem::app/REPLACE-WITH-YOUR-APP-ID-FROM-FORGE-REGISTER
+  id: ari:cloud:ecosystem::app/ade779ed-8644-4a43-b675-338b594a8249
