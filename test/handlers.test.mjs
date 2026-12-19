@@ -1009,8 +1009,8 @@ test('H43: prompt.md covers hasMore and truncated honesty rules', async () => {
 
 test('H44: rovo:skill playbook frontmatter matches manifest and Agent Skills spec', async () => {
   const fs = await import('node:fs');
-  const manifest = fs.readFileSync(path.resolve('manifest.yml'), 'utf8');
-  const skill = fs.readFileSync(path.resolve('skills/blocker-playbook/SKILL.md'), 'utf8');
+  const manifest = fs.readFileSync(path.resolve('manifest.yml'), 'utf8').replace(/\r\n/g, '\n');
+  const skill = fs.readFileSync(path.resolve('skills/blocker-playbook/SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
   assert.match(skill, /^---\nname: blocker-playbook\ndescription: .{50,}\n[\s\S]*allowed-tools: blocked-issues blocker-chain who-can-unblock\n---/);
   assert.match(manifest, /rovo:skill:\n    - key: blocker-playbook\n      source:\n        dir: skills\/blocker-playbook/);
   assert.match(manifest, /skills:\n        - blocker-playbook/);
