@@ -2,6 +2,7 @@
 
 **Codegeist 2026 entry — Category: Apps for Software Teams.**
 Bonus prizes targeted: Best Agents (Rovo) · Best app with Atlassian MCP · Best Teamwork Graph integration.
+Repository: `https://github.com/MGuneid/blocker-radar` · App ID: `ade779ed-8644-4a43-b675-338b594a8249` (Runs on Atlassian eligible).
 
 Blocked work is where delivery time goes to die — and the context explaining a blocker is scattered across issue links, changelogs, comments, teams, and goals. BlockerRadar combines a **native Jira Issue Panel** (UI Kit 2), a **Rovo chat agent**, and **Atlassian MCP tools** to answer three questions from live Jira + Teamwork Graph data, as the person asking:
 

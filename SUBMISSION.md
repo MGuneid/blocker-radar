@@ -6,6 +6,10 @@ The production installation link is filled in below. Replace `<VIDEO_URL>` after
 
 `BlockerRadar — a native Jira Issue Panel, Rovo agent, and MCP server that explains what is blocking your work items, how long they have been blocked, and who can unblock them.`
 
+## Public repository
+
+`https://github.com/MGuneid/blocker-radar` (MIT licensed; `npm ci && npm test` runs 76 automated tests with zero API keys)
+
 ## Category
 
 Apps for Software Teams
