@@ -41,31 +41,28 @@ Because `rovo:agent` is documented as EAP, verify early that production Sharing 
 2. Go to `https://developer.atlassian.com/console/myapps/` -> **BlockerRadar** -> **Distribution** -> Edit -> **Sharing** (NOT "Sharing within organization") -> fill app details -> choose Jira -> copy the **installation link**.
 3. Open the link in an incognito window to confirm it renders cleanly.
 
-## Seed demo data & test live (20 min)
+## Seed demo data & test live (Done & verified 2026-12-19)
 
-1. In Jira, create a demo project (e.g. `ORB`) with ~6–8 issues forming a **real multi-hop chain**:
-   - `ORB-1` (Blocked — transitioned from `To Do` to `Blocked` so changelog shows `blockedForDays`) **is blocked by** `ORB-2`
-   - `ORB-2` (In Progress, assigned to Teammate A) **is blocked by** `ORB-3`
-   - `ORB-3` (To Do, assigned to Teammate B — **add 2–3 comments on `ORB-3` and `ORB-2`!** Comments must be on the **blocker** issues so `who-can-unblock` ranks commenters too!)
-   - Plus 1 **Done / Cancelled** blocker on `ORB-1` (shows closed blockers are filtered out) and 1 **Flagged** issue with no links.
-   - *(Optional on Premium trial)* Link an Atlassian Goal to `ORB-1`.
-2. Open `ORB-1` in Jira:
-   - Check the **BlockerRadar** panel directly on the ticket (status lozenges, `ORB-3` confirmed Root Blocker, ranked `Who Can Unblock` with teams, click **Escalation Brief**).
-3. Open **Rovo Chat** on `ORB-1` -> Change agent -> Browse agents -> **BlockerRadar** -> run all 3 conversation starters.
-4. Enable MCP tools for the MCP bonus:
+1. Run `node scripts/seed-demo.mjs` (uses `ATLASSIAN_API_TOKEN` or prompts hidden) to create project `ORB` (`ORB-1` In Progress + Flagged -> blocked by `ORB-2` (2 comments) -> blocked by `ORB-3` (2 comments); `ORB-4` Done closed blocker; `ORB-5` Flagged with no links).
+2. Complete the one-time Jira welcome wizard on first visit (`Software development`).
+3. **Unlock Rovo Chat:** Free developer sites do NOT include Rovo Chat. Start the **7-day free Jira Standard (or Premium) trial** in `https://admin.atlassian.com` -> Billing -> Orders/Plans (no credit card upfront; reverts to Free automatically after 7 days and the site stays alive for judging). Judges test Rovo on their own Rovo-enabled environment via the Sharing install link.
+4. Open `https://mdalguneid.atlassian.net/browse/ORB-1` in Jira:
+   - Dismiss the cookie banner (**Only necessary**) and any **Quickstart** popup.
+   - In Jira's new issue view, click the **sliders icon (`View app actions`)** at the top-right of the main column -> **BlockerRadar**, then expand the **BlockerRadar** section.
+   - Verified live: pills (`In Progress`, `2 open blockers`, `Depth 2`), `Confirmed Root Blocker(s): ORB-3`, L1 `ORB-2` / L2 `ORB-3` chain, `Who Can Unblock` with Teamwork Graph comment counts (`commented 2x`), and **Escalation Brief** inline panel.
+5. Enable MCP tools for the MCP bonus (already done 2026-12-19):
    - **Atlassian Administration -> Apps -> Sites -> your site -> Connected apps -> BlockerRadar -> Details tab -> Tools (bottom of page) -> "Expose tools to MCP-compatible apps" -> Enable tools**.
-   - Endpoint: `https://mcp.atlassian.com/forge/<appId-uuid>` (remote MCP users must complete the Atlassian user-consent prompt when first invoking tools).
-   - Show the 3 MCP tools (`blocked-issues`, `blocker-chain`, `who-can-unblock`) listed in Rovo Studio or an MCP client.
-5. Check `forge logs -e production` (or `-e development`) — verify structured JSON lines appear for each action.
+   - Endpoint: `https://mcp.atlassian.com/forge/ade779ed-8644-4a43-b675-338b594a8249`.
+6. Check `forge logs -e production` — verified structured JSON (`panel-brief` `ok:true`, ~3s).
 
 ## Record demo video (< 5 minutes, Public on YouTube)
 
-*(Rules §4 reminder: use no copyrighted music and show no unlicensed third-party trademarks in the recording.)*
+*(Rules §4 reminder: use no copyrighted music and show no unlicensed third-party trademarks in the recording. Hide the bookmarks bar with `Ctrl+Shift+B` and close other AI tabs.)*
 
-Shot list (~3 min):
-1. `0:00–0:20`: Pitch ("blocked work is where delivery time goes to die") -> show `ORB-1` in Jira with the live **BlockerRadar Issue Panel** showing the 2-hop chain, Root Blocker `ORB-3`, ranked unblockers with teams, and **Escalation Brief**.
-2. `0:20–1:30`: Open Rovo Chat -> ask *"Which blocked items can my team unblock today?"* -> *"What is blocking this work item?"* -> *"Who can unblock this work item?"*
-3. `1:30–2:15`: Show the **3 MCP tools** enabled (`https://mcp.atlassian.com/forge/<appId-uuid>`) and run one MCP query.
+Shot list (~3 min — show the working panel FIRST, since judges may stop watching at 5 min):
+1. `0:00–0:35`: Pitch ("blocked work is where delivery time goes to die") -> show `ORB-1` in Jira with the expanded **BlockerRadar panel** (2-hop chain, Root Blocker `ORB-3`, ranked `Who Can Unblock` with comment counts, and **Escalation Brief**).
+2. `0:35–1:45`: Open Rovo Chat -> Change agent -> **Browse agents** -> **BlockerRadar** -> ask *"What is blocking this work item?"* and *"Who can unblock this work item?"* (Rovo replies can take ~30s; trim the waiting pause in the recording so the video stays snappy).
+3. `1:45–2:15`: Show the **3 MCP tools** enabled (`https://mcp.atlassian.com/forge/ade779ed-8644-4a43-b675-338b594a8249`).
 4. `2:15–2:50`: Show `forge logs` JSON lines + `npm test` (`76/76 pass`), close with *"100% read-only, asUser permission-filtered, honest about partial reads and cycles, powered by Jira + Teamwork Graph + Rovo + MCP."*
 
 ## Submit on Devpost (before Tue Dec 22, 20:00 UTC / 1:00 PM Calgary MST)
