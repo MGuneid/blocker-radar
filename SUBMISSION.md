@@ -52,7 +52,7 @@ BlockerRadar is a Forge app (`nodejs22.x` runtime) integrating:
 
 ## Bonus write-up: Best app with Atlassian MCP
 
-The same three read-only GET actions are exposed through `rovo:mcp` (`blocked-issues`, `blocker-chain`, `who-can-unblock`) so Rovo Studio custom agents or third-party MCP clients can query blocker chains and owners with the invoking user's own permissions, falling back cleanly to `serverInfo` URLs and explicit key prompts when Jira screen context is absent.
+The same three read-only GET actions are exposed through `rovo:mcp` (`blocked-issues`, `blocker-chain`, `who-can-unblock`) so Rovo Studio custom agents or third-party MCP clients can query blocker chains and owners with the invoking user's own permissions, falling back cleanly to `serverInfo` URLs and explicit key prompts when Jira screen context is absent. The open-source Agent Skills playbook at [`skills/blocker-playbook/SKILL.md`](skills/blocker-playbook/SKILL.md) can be added to third-party MCP clients (Claude Code, Cursor, Codex) to orchestrate the tools safely with the same honesty and prompt-injection rules.
 
 ## Bonus write-up: Best apps with Teamwork Graph integration
 
@@ -62,9 +62,10 @@ BlockerRadar consumes the Teamwork Graph Preview API via curated queries for 90-
 
 The `rovo:agent` combines three automation-safe GET actions, hardened `prompts/prompt.md` grounding (prompt-injection defense, `webUrl` fallback, cycle/frontier/`hasMore`/`truncated` honesty), and multi-hop root-cause + owner-first ranking across 76 automated tests (`npm test`).
 
-## Demo video
+## Demo video and gallery image
 
-`<VIDEO_URL>` (**Public** YouTube — required by Official Rules §4, not Unlisted — under 5 minutes)
+- Demo video: `<VIDEO_URL>` (**Public** YouTube — required by Official Rules §4, not Unlisted — under 5 minutes)
+- Devpost gallery / thumbnail image: `docs/screenshots/blocker-radar-panel.png` (live capture of the Jira Issue Panel on `ORB-1`)
 
 ## Feedback for Atlassian (optional field)
 

@@ -71,7 +71,7 @@ Shot list (~3 min — show the working panel FIRST, since judges may stop watchi
 1. Go to `https://codegeist2026.devpost.com/` -> Join Hackathon -> Submit.
 2. Category: **Apps for Software Teams**.
 3. Bonus prizes: select **Best Agents - Rovo/Assignable agents**, **Best app with Atlassian MCP**, and **Best apps with Teamwork Graph integration**.
-4. Paste text from `SUBMISSION.md` and save confirmation screenshot.
+4. Paste text from `SUBMISSION.md`, upload `docs/screenshots/blocker-radar-panel.png` as the Devpost gallery/thumbnail image, and save confirmation screenshot.
    *(Note: Codegeist Rules §8 cap each submission at **one Grand Prize + one Bonus Prize**; selecting all 3 bonus prizes is optimal since we are not submitting to Marketplace — submitting to Marketplace would disable the required Sharing installation link.)*
 
 ## Do NOT

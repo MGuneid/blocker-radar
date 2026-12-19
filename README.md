@@ -4,7 +4,9 @@
 Bonus prizes targeted: Best Agents (Rovo) · Best app with Atlassian MCP · Best Teamwork Graph integration.
 Repository: `https://github.com/MGuneid/blocker-radar` · App ID: `ade779ed-8644-4a43-b675-338b594a8249` (Runs on Atlassian eligible).
 
-Blocked work is where delivery time goes to die — and the context explaining a blocker is scattered across issue links, changelogs, comments, teams, and goals. BlockerRadar combines a **native Jira Issue Panel** (UI Kit 2), a **Rovo chat agent**, and **Atlassian MCP tools** to answer three questions from live Jira + Teamwork Graph data, as the person asking:
+Blocked work is where delivery time goes to die — and the context explaining a blocker is scattered across issue links, changelogs, comments, teams, and goals. BlockerRadar combines a **native Jira Issue Panel + right-sidebar context panel** (UI Kit 2), a **Rovo chat agent** with a reusable **`rovo:skill` playbook**, and **Atlassian MCP tools** to answer three questions from live Jira + Teamwork Graph data, as the person asking:
+
+![BlockerRadar live on a Jira work item: Depth 2 chain, confirmed Root Blocker ORB-3, and ranked Who Can Unblock](docs/screenshots/blocker-radar-panel.png)
 
 1. **What is blocked?** — `blocked-issues`: blocked or flagged items in a project (resiliently falling back to `Flagged = Impediment`, `status = "Blocked"`, or a bounded inward `"is blocked by"` link scan when the combined JQL query returns HTTP 400), reporting true paginated changelog `blockedForDays` (for up to 25 items within an 8s sub-budget), `issueAgeDays`, and open blockers.
 2. **What exactly is blocking this?** — `blocker-chain`: walks multi-hop `"is blocked by"` links (depth 4 / 12 nodes, cycle-safe), hydrates every blocker via full Jira reads so assignees and creation timestamps are never dropped, distinguishes confirmed `rootBlockers` from `unknownFrontiers`, and surfaces 90-day commenters and linked goals.
@@ -33,8 +35,9 @@ flowchart LR
 ## Layout
 
 ```text
-manifest.yml            jira:issuePanel + rovo:agent + rovo:mcp + 3 actions + 8 scopes
+manifest.yml            jira:issuePanel + jira:issueContext + rovo:agent + rovo:skill + rovo:mcp + 3 actions + 8 scopes
 prompts/prompt.md       agent instructions and untrusted-data grounding
+skills/blocker-playbook/SKILL.md  open-source Agent Skills playbook for Rovo and third-party MCP clients
 src/frontend/index.jsx  native UI Kit 2 Jira Issue Panel / sidebar panel (@forge/react)
 src/frontend/context.jsx  entry point for the right-sidebar jira:issueContext module
 src/index.js            actions, shared multi-hop walker, and panel resolver

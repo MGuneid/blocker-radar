@@ -30,6 +30,17 @@ modules:
         - blocked-issues
         - blocker-chain
         - who-can-unblock
+      skills:
+        - blocker-playbook
+  rovo:skill:
+    - key: blocker-playbook
+      source:
+        dir: skills/blocker-playbook
+      dependencies:
+        tools:
+          - blocked-issues
+          - blocker-chain
+          - who-can-unblock
   rovo:mcp:
     - key: blocker-radar-mcp
       name: BlockerRadar MCP
