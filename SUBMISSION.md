@@ -31,17 +31,20 @@ Design principles: every read runs **as the person asking** (`asUser`), partial 
 ## How it meets the main technology requirement
 
 BlockerRadar is a Forge app (`nodejs22.x` runtime) integrating:
-- **Jira Cloud UI & REST v3:** A native UI Kit 2 `jira:issuePanel` (`@forge/react` + `@forge/bridge` + `@forge/resolver`) plus `asUser().requestJira` for resilient JQL searches, full blocker hydration, `statusCategory`-aware done detection, and changelog blocked-duration calculation.
+- **Jira Cloud UI & REST v3:** A native UI Kit 2 `jira:issuePanel` and right-sidebar `jira:issueContext` (`@forge/react` + `@forge/bridge` + `@forge/resolver`) plus `asUser().requestJira` for resilient JQL searches, full blocker hydration, `statusCategory`-aware done detection, and changelog blocked-duration calculation.
 - **Rovo Agent & MCP Server:** A `rovo:agent` and `rovo:mcp` server sharing three `actionVerb: GET` actions with automatic screen-context and `serverInfo` base-URL resolution.
 - **Teamwork Graph API:** Curated GraphQL queries via `api.asUser().requestTeamworkGraph` (`jiraWorkItemComments`, `jiraWorkItemGoals`, `atlassianUserInTeams`) with `[company]_[operation]` validation, loop-safe 25-row `after` cursor paging, timeout/429 retries, and a 14-second soft deadline budget.
 
 ## Testing instructions (judges)
 
 1. Install with the installation link: `https://developer.atlassian.com/console/install/ade779ed-8644-4a43-b675-338b594a8249?signature=AYABeHKQCqc72DLhTNuRmCq1mZ4AAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBLhfJG%2Fp5shs5W7UX%2BOOlIAAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDFuD9rgjxnjrc%2BNXIAIBEIA7L4pHAMpSuUj6TNNoUK7QYkdygBGaBCUmwbonqX%2BHPzC5%2BZfubKEa%2FJDRZa%2BgwgqpdXRJqkkxpgcQdsgAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgH%2FjC%2B5ya6AHfUlElJfkoQNAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMx7ayU%2FEHxJ7C5p%2BjAgEQgDue1E5bgvI7brAlTqwS3azsA3lJG005FJo9Ys2EKfhEy9lPBwvKpDKgCHPSs%2FYiXfWghDFTVaEVOEM9LgAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAZNHHjGRTBgz8Oz2IhItoGUAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAzQehxkvS09Yj%2FDGmoCARCAO7R9%2FDjogiu7Sv0mQhaudrIJgjrFWQN88%2BFunva5pg1wTMnX1CdYCSxG084ipevzzaEj81jKm9EhzQpdAgAAAAAMAAAQAAAAAAAAAAAAAAAAABkaCTupQjAyvVctcb6FAI%2F%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADLbalaXggdEblb0XBedSzFffA7JAhw6YObaGk2fSU01Z24pUjEii232IlTL8xAyURzHTTNq8fx8XvcKxmWzBbkhNfA%3D&product=jira` (Jira; an org admin must approve the 8 read-only scopes, including 6 Teamwork Graph per-object scopes).
-2. Open any Jira work item in a project with `"blocks"` issue links or a `Blocked` status to see the **BlockerRadar** Issue Panel directly on the ticket (click **Escalation Brief** to view the copyable summary).
+2. Open any Jira work item in a project with `"blocks"` issue links or a `Blocked`/`Flagged` status:
+   - **Right sidebar:** expand the **BlockerRadar** issue-context panel directly under the issue fields.
+   - **Main column:** click the **sliders icon (`View app actions`)** at the top-right of the work item -> **BlockerRadar** to open the full-width panel above Activity.
+   - Click **Escalation Brief** inside the panel to view the copyable read-only summary.
 3. Enable MCP tools (for the MCP bonus): **Atlassian Administration -> Apps -> Sites -> your site -> Connected apps -> BlockerRadar -> Details tab -> Tools -> "Expose tools to MCP-compatible apps" -> Enable tools**. Endpoint: `https://mcp.atlassian.com/forge/ade779ed-8644-4a43-b675-338b594a8249`. Remote MCP users must complete the Atlassian user-consent prompt before calling tools (`asUser` permissions).
-4. Open Rovo Chat -> Change agent -> Browse agents -> **BlockerRadar**, and try the three conversation starters. For the richest test, seed a 2–3 hop `"blocks"` chain with assignees and comments on the **blocker** issues; on link-less issues, BlockerRadar reports no open `"is blocked by"` links or falls back to the item's own owner/commenters with an explicit note.
-5. No API keys or external services are needed. Rovo chat requires a paid-plan or trial Jira site; the native Issue Panel runs directly on the Jira issue screen.
+4. Open Rovo Chat -> Change agent -> **Browse agents** -> **BlockerRadar**, and try the three conversation starters. For the richest test, seed a 2–3 hop `"blocks"` chain with assignees and comments on the **blocker** issues (an optional `node scripts/seed-demo.mjs` creates a trademark-free `ORB` demo project); on link-less issues, BlockerRadar falls back to the item's own owner/commenters with an explicit note.
+5. No API keys or external services are needed. Rovo chat requires a paid-plan or Standard/Premium trial Jira site; the native Jira Issue Panel and sidebar panel run directly on the issue screen.
 
 ## Bonus write-up: Best app with Atlassian MCP
 
@@ -57,7 +60,7 @@ The `rovo:agent` combines three automation-safe GET actions, hardened `prompts/p
 
 ## Demo video
 
-`<VIDEO_URL>` (public YouTube, under 5 minutes)
+`<VIDEO_URL>` (**Public** YouTube — required by Official Rules §4, not Unlisted — under 5 minutes)
 
 ## Feedback for Atlassian (optional field)
 

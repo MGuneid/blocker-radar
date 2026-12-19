@@ -45,10 +45,11 @@ Because `rovo:agent` is documented as EAP, verify early that production Sharing 
 
 1. Run `node scripts/seed-demo.mjs` (uses `ATLASSIAN_API_TOKEN` or prompts hidden) to create project `ORB` (`ORB-1` In Progress + Flagged -> blocked by `ORB-2` (2 comments) -> blocked by `ORB-3` (2 comments); `ORB-4` Done closed blocker; `ORB-5` Flagged with no links).
 2. Complete the one-time Jira welcome wizard on first visit (`Software development`).
-3. **Unlock Rovo Chat:** Free developer sites do NOT include Rovo Chat. Start the **7-day free Jira Standard (or Premium) trial** in `https://admin.atlassian.com` -> Billing -> Orders/Plans (no credit card upfront; reverts to Free automatically after 7 days and the site stays alive for judging). Judges test Rovo on their own Rovo-enabled environment via the Sharing install link.
+3. **Unlock Rovo Chat (start the trial right before recording):** Free developer sites do NOT include Rovo Chat. When you are ready to record, start the **7-day free Jira Standard (or Premium) trial** in `https://admin.atlassian.com` -> Billing -> Orders/Plans (no credit card upfront; reverts to Free automatically after 7 days and the site stays alive for judging through Feb 3, 2027). Starting it right before recording avoids wasting the 7-day Rovo window. Judges test Rovo on their own Rovo-enabled environment via the Sharing install link.
 4. Open `https://mdalguneid.atlassian.net/browse/ORB-1` in Jira:
    - Dismiss the cookie banner (**Only necessary**) and any **Quickstart** popup.
-   - In Jira's new issue view, click the **sliders icon (`View app actions`)** at the top-right of the main column -> **BlockerRadar**, then expand the **BlockerRadar** section.
+   - **Right sidebar:** expand the **BlockerRadar** panel directly under the issue fields (added in v2.3.0 via `jira:issueContext`).
+   - **Main column:** click the **sliders icon (`View app actions`)** at the top-right of the main column -> **BlockerRadar**, then expand the **BlockerRadar** section.
    - Verified live: pills (`In Progress`, `2 open blockers`, `Depth 2`), `Confirmed Root Blocker(s): ORB-3`, L1 `ORB-2` / L2 `ORB-3` chain, `Who Can Unblock` with Teamwork Graph comment counts (`commented 2x`), and **Escalation Brief** inline panel.
 5. Enable MCP tools for the MCP bonus (already done 2026-12-19):
    - **Atlassian Administration -> Apps -> Sites -> your site -> Connected apps -> BlockerRadar -> Details tab -> Tools (bottom of page) -> "Expose tools to MCP-compatible apps" -> Enable tools**.
@@ -70,7 +71,8 @@ Shot list (~3 min — show the working panel FIRST, since judges may stop watchi
 1. Go to `https://codegeist2026.devpost.com/` -> Join Hackathon -> Submit.
 2. Category: **Apps for Software Teams**.
 3. Bonus prizes: select **Best Agents - Rovo/Assignable agents**, **Best app with Atlassian MCP**, and **Best apps with Teamwork Graph integration**.
-4. Paste text from `SUBMISSION.md`, fill your production `<INSTALL_LINK>` and **Public** YouTube `<VIDEO_URL>`, and save confirmation screenshot.
+4. Paste text from `SUBMISSION.md` and save confirmation screenshot.
+   *(Note: Codegeist Rules §8 cap each submission at **one Grand Prize + one Bonus Prize**; selecting all 3 bonus prizes is optimal since we are not submitting to Marketplace — submitting to Marketplace would disable the required Sharing installation link.)*
 
 ## Do NOT
 

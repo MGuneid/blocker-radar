@@ -140,16 +140,24 @@ async function main() {
   const existing = await api(token, 'GET', `/rest/api/3/search/jql?jql=${encodeURIComponent(`project = ${PROJECT_KEY} ORDER BY created ASC`)}&maxResults=20&fields=summary`);
   const existingKeys = new Set((existing.issues || []).map((i) => i.key));
   const specs = [
-    ['iOS checkout freezes on payment sheet', 'Checkout stalls after Apple Pay sheet opens on iOS 19.'],
+    ['Mobile checkout freezes on payment sheet', 'Checkout stalls after the payment sheet opens on the latest mobile OS.'],
     ['Payment tokenization API returns 502 under load', 'Token service times out when p99 latency exceeds 800ms.'],
-    ['Upgrade mobile payments SDK to v5.2', 'v5.2 patches the iOS 19 sheet deadlock and 502 retry loop.'],
-    ['Legacy Android 14 layout regression', 'Closed layout defect to verify done blockers are excluded.'],
+    ['Upgrade mobile payments SDK to v5.2', 'v5.2 patches the payment sheet deadlock and 502 retry loop.'],
+    ['Legacy tablet layout regression', 'Closed layout defect to verify done blockers are excluded.'],
     ['Settings screen navigation audit', 'Flagged UX audit with no blocker links.'],
   ];
   const keys = [];
   for (let i = 0; i < specs.length; i++) {
     const n = i + 1;
     if (existingKeys.has(`${PROJECT_KEY}-${n}`)) {
+      const current = await api(token, 'GET', `/rest/api/3/issue/${PROJECT_KEY}-${n}?fields=summary,description`);
+      const expectedDesc = doc(specs[i][1]);
+      if (current.fields?.summary !== specs[i][0] || JSON.stringify(current.fields?.description) !== JSON.stringify(expectedDesc)) {
+        await api(token, 'PUT', `/rest/api/3/issue/${PROJECT_KEY}-${n}`, {
+          fields: { summary: specs[i][0], description: expectedDesc },
+        });
+        console.log(`Updated ${PROJECT_KEY}-${n} to trademark-free demo text`);
+      }
       keys.push(`${PROJECT_KEY}-${n}`);
       continue;
     }

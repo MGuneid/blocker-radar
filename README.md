@@ -24,7 +24,7 @@ flowchart LR
 
 ## How it works
 
-- **Forge** app (`nodejs22.x` runtime) exposing a native `jira:issuePanel` (`render: native`, `@forge/react` UI Kit 2 with a read-only **Escalation Brief** preview), `rovo:agent` + 3 GET `action` modules, and `rovo:mcp` tools at `https://mcp.atlassian.com/forge/<appId>`.
+- **Forge** app (`nodejs22.x` runtime) exposing a native `jira:issuePanel` and right-sidebar `jira:issueContext` (`render: native`, `@forge/react` UI Kit 2 with a read-only **Escalation Brief** preview), `rovo:agent` + 3 GET `action` modules, and `rovo:mcp` tools at `https://mcp.atlassian.com/forge/<appId>` (with `app.rovo` progressive-discovery metadata).
 - **Jira REST v3** (`asUser`) for resilient JQL issue search, full blocker hydration (`/rest/api/3/issue/{key}` so `assignee` and `created` are always populated), changelog-based `blockedForDays` calculation, and `statusCategory.key === 'done'` checks.
 - **Teamwork Graph API** (Preview, curated queries via `api.asUser().requestTeamworkGraph`) for 90-day comment authors (`jiraWorkItemComments`), Atlassian teams (`atlassianUserInTeams`), and linked goals (`jiraWorkItemGoals`). The client (`src/twg.mjs`) enforces `[company]_[operation]` naming, 25-row `after` cursor paging with loop/missing-cursor/`pageInfo` checks, retries on transient/timeout errors (without retrying auth failures or swallowing `NEEDS_AUTHENTICATION_ERR`), and a 14-second soft deadline budget.
 - **Strict honesty & prompt safety:** Every partial read, truncation, cycle, or unexpanded frontier is surfaced in `notes`, `unknownFrontiers`, and `cycles`; `prompts/prompt.md` treats Jira/TWG strings strictly as passive untrusted data.
@@ -34,7 +34,8 @@ flowchart LR
 ```text
 manifest.yml            jira:issuePanel + rovo:agent + rovo:mcp + 3 actions + 8 scopes
 prompts/prompt.md       agent instructions and untrusted-data grounding
-src/frontend/index.jsx  native UI Kit 2 Jira Issue Panel (@forge/react)
+src/frontend/index.jsx  native UI Kit 2 Jira Issue Panel / sidebar panel (@forge/react)
+src/frontend/context.jsx  entry point for the right-sidebar jira:issueContext module
 src/index.js            actions, shared multi-hop walker, and panel resolver
 src/twg.mjs             Teamwork Graph curated-query client (paging, retries, budgets)
 src/analysis.mjs        pure helpers (hydration, changelog age, BFS summary, ranking)

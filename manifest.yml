@@ -7,6 +7,15 @@ modules:
       render: native
       title: BlockerRadar
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  jira:issueContext:
+    - key: blocker-radar-context
+      resource: panel-context-ui
+      resolver:
+        function: panelResolver
+      render: native
+      title: BlockerRadar
+      label: BlockerRadar
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
   rovo:agent:
     - key: blocker-radar-agent
       name: BlockerRadar
@@ -85,6 +94,8 @@ resources:
     path: prompts
   - key: panel-ui
     path: src/frontend/index.jsx
+  - key: panel-context-ui
+    path: src/frontend/context.jsx
 permissions:
   scopes:
     - read:jira-user
@@ -99,3 +110,10 @@ app:
   runtime:
     name: nodejs22.x
   id: ari:cloud:ecosystem::app/ade779ed-8644-4a43-b675-338b594a8249
+  rovo:
+    tag: blocker
+    description: Explain what blocks Jira work items and who can unblock them
+    keywords:
+      - blockers
+      - jira-triage
+      - dependencies
