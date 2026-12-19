@@ -2,7 +2,7 @@
 
 **Codegeist 2026 entry — Category: Apps for Software Teams.**
 Bonus prizes targeted: Best Agents (Rovo) · Best app with Atlassian MCP · Best Teamwork Graph integration.
-Repository: `https://github.com/MGuneid/blocker-radar` · App ID: `ade779ed-8644-4a43-b675-338b594a8249` (Runs on Atlassian eligible).
+App ID: `ade779ed-8644-4a43-b675-338b594a8249` · Production version: `2.5.0` (Runs on Atlassian eligible).
 
 Blocked work is where delivery time goes to die — and the context explaining a blocker is scattered across issue links, changelogs, comments, teams, and goals. BlockerRadar combines a **native Jira Issue Panel + right-sidebar context panel** (UI Kit 2), a **Rovo chat agent** with a reusable **`rovo:skill` playbook**, and **Atlassian MCP tools** to answer three questions from live Jira + Teamwork Graph data, as the person asking:
 
@@ -43,14 +43,14 @@ src/frontend/context.jsx  entry point for the right-sidebar jira:issueContext mo
 src/index.js            actions, shared multi-hop walker, and panel resolver
 src/twg.mjs             Teamwork Graph curated-query client (paging, retries, budgets)
 src/analysis.mjs        pure helpers (hydration, changelog age, BFS summary, ranking)
-test/                   76 automated unit + mocked handler/TWG/panel regression tests
+test/                   77 automated unit + mocked handler/TWG/panel regression tests
 ```
 
 ## Develop / test
 
 ```bash
 npm install       # installs @forge/api, @forge/react, @forge/bridge, @forge/resolver
-npm test          # 76 automated unit + mocked handler/TWG/panel tests
+npm test          # 77 automated unit + mocked handler/TWG/panel tests
 forge register blocker-radar
 forge lint
 forge deploy -e development

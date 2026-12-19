@@ -25,7 +25,7 @@ Deadline: **Tue Dec 22, 2026, 12:00 PM PST (= 20:00 UTC = 1:00 PM Calgary MST / 
    ```powershell
    cd D:\Bounty_Team\hackathons\builds\blocker-radar
    npm install
-   npm test                             # expect: 76 pass, 0 fail
+   npm test                             # expect: 77 pass, 0 fail
    forge register blocker-radar         # writes the real app.id directly into manifest.yml (replaces forge create)
    forge lint
    forge deploy -e development
@@ -64,7 +64,7 @@ Shot list (~3 min — show the working panel FIRST, since judges may stop watchi
 1. `0:00–0:35`: Pitch ("blocked work is where delivery time goes to die") -> show `ORB-1` in Jira with the expanded **BlockerRadar panel** (2-hop chain, Root Blocker `ORB-3`, ranked `Who Can Unblock` with comment counts, and **Escalation Brief**).
 2. `0:35–1:45`: Open Rovo Chat -> Change agent -> **Browse agents** -> **BlockerRadar** -> ask *"What is blocking this work item?"* and *"Who can unblock this work item?"* (Rovo replies can take ~30s; trim the waiting pause in the recording so the video stays snappy).
 3. `1:45–2:15`: Show the **3 MCP tools** enabled (`https://mcp.atlassian.com/forge/ade779ed-8644-4a43-b675-338b594a8249`).
-4. `2:15–2:50`: Show `forge logs` JSON lines + `npm test` (`76/76 pass`), close with *"100% read-only, asUser permission-filtered, honest about partial reads and cycles, powered by Jira + Teamwork Graph + Rovo + MCP."*
+4. `2:15–2:50`: Show `forge logs` JSON lines + `npm test` (`77/77 pass`), close with *"100% read-only, asUser permission-filtered, honest about partial reads and cycles, powered by Jira + Teamwork Graph + Rovo + MCP."*
 
 ## Submit on Devpost (before Tue Dec 22, 20:00 UTC / 1:00 PM Calgary MST)
 

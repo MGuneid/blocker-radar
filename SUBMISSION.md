@@ -6,10 +6,6 @@ The production installation link is filled in below. Replace `<VIDEO_URL>` after
 
 `BlockerRadar — a native Jira Issue Panel, Rovo agent, and MCP server that explains what is blocking your work items, how long they have been blocked, and who can unblock them.`
 
-## Public repository
-
-`https://github.com/MGuneid/blocker-radar` (MIT licensed; `npm ci && npm test` runs 76 automated tests with zero API keys)
-
 ## Category
 
 Apps for Software Teams
@@ -60,7 +56,7 @@ BlockerRadar consumes the Teamwork Graph Preview API via curated queries for 90-
 
 ## Bonus write-up: Best Agents - Rovo/Assignable agents
 
-The `rovo:agent` combines three automation-safe GET actions, hardened `prompts/prompt.md` grounding (prompt-injection defense, `webUrl` fallback, cycle/frontier/`hasMore`/`truncated` honesty), and multi-hop root-cause + owner-first ranking across 76 automated tests (`npm test`).
+The `rovo:agent` combines three automation-safe GET actions, hardened `prompts/prompt.md` grounding (prompt-injection defense, `webUrl` fallback, cycle/frontier/`hasMore`/`truncated` honesty), and multi-hop root-cause + owner-first ranking across 77 automated tests (`npm test`).
 
 ## Demo video and gallery image
 
