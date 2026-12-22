@@ -63,6 +63,10 @@ The `rovo:agent` combines three automation-safe GET actions, hardened `prompts/p
 - Demo video: `<VIDEO_URL>` (**Public** YouTube — required by Official Rules §4, not Unlisted — under 5 minutes)
 - Devpost gallery / thumbnail image: `docs/screenshots/blocker-radar-panel.png` (live capture of the Jira Issue Panel on `ORB-1`)
 
+## GitHub repository (optional field)
+
+`https://github.com/MGuneid/blocker-radar` — full source, 77 automated tests, MIT-licensed Agent Skills playbook under `skills/blocker-playbook/`.
+
 ## Feedback for Atlassian (optional field)
 
 An operation-name validation error at request time (instead of HTTP 200 with a generic error) and embedding optional `assignee`/`created` fields inside Jira REST `issuelinks` would remove two major friction points for Forge + Teamwork Graph apps.
